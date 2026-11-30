@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "af986329-099b-4939-8f0c-dd554ce8a65f",
+  "path": "app-icon-gen",
+  "path_key": "app-icon-gen",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "xzhih/app-icon-skill/app-icon-gen",
+    "subpath": "skills/app-icon-gen",
+    "branch": null
+  }
+}
