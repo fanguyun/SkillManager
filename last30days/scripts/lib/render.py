@@ -255,6 +255,7 @@ SOURCE_LABELS = {
     "digg": "Digg",
     "arxiv": "arXiv",
     "techmeme": "Techmeme",
+    "news_rss": "News RSS",
     "trustpilot": "Trustpilot",
     "amazon": "Amazon",
     "meta_ads": "Meta Ads",
@@ -779,6 +780,10 @@ def _escape_table_cell(value: str) -> str:
     return _safe_title(value).replace("\\", "\\\\").replace("|", "\\|")
 
 
+def _freshness_time_label(value: str) -> str:
+    return _escape_table_cell(value).replace("[", "\\[").replace("]", "\\]")
+
+
 def _freshness_table(verdicts: list[schema.FreshnessVerdict], heading: str) -> list[str]:
     lines = [
         f"## {heading}",
@@ -793,14 +798,10 @@ def _freshness_table(verdicts: list[schema.FreshnessVerdict], heading: str) -> l
             # rows and the reason a claim could not be re-checked otherwise.
             detail = _escape_table_cell(verdict.detail)
             claim += f" ({detail})"
-        raw_label = str(
-            verdict.evidence_timestamp or verdict.source_timestamp or "source"
-        )
-        evidence_label = (
-            _escape_table_cell(raw_label)
-            .replace("[", "\\[")
-            .replace("]", "\\]")
-        )
+        if verdict.source_timestamp:
+            original = _freshness_time_label(str(verdict.source_timestamp))
+            claim += f" · original source {original}"
+        evidence_label = _freshness_time_label(str(verdict.evidence_timestamp or "source"))
         if verdict.evidence_url:
             rendered_link = _markdown_url_link(verdict.evidence_url)
             if rendered_link.startswith("[") and "](" in rendered_link and rendered_link.endswith(")"):
@@ -811,7 +812,7 @@ def _freshness_table(verdicts: list[schema.FreshnessVerdict], heading: str) -> l
             else:
                 evidence = evidence_label
         else:
-            evidence = evidence_label
+            evidence = evidence_label if verdict.evidence_timestamp else "No fresh evidence"
         checked_at = _escape_table_cell(str(verdict.checked_at or ""))
         state = _escape_table_cell(str(verdict.verdict or ""))
         lines.append(
@@ -1509,23 +1510,26 @@ def _parse_comparison_entities(topic: str) -> list[str] | None:
     return entities if len(entities) >= 2 else None
 
 
-def _render_comparison_scaffold(topic: str) -> list[str]:
+def _render_comparison_scaffold(
+    topic: str, *, entities: list[str] | None = None,
+) -> list[str]:
     """Emit a markdown comparison table scaffold for synthesizer to fill.
 
-    Returns empty list if topic is not a comparison query. When present,
-    the block is bracketed so the synthesizer can detect it and pass through.
+    When the comparison has already been routed, use the original labels
+    from its subruns. Otherwise parse the comparison from the raw topic.
 
     Axes match the April 9 launch-video exemplar (9 axes suited to AI-tool
     comparisons). For non-AI-tool comparisons, the synthesizer writes N/A
     or topic-appropriate substitutes in irrelevant rows. The "What it is" row
     grounds in first-party positioning fetched during the run when available.
     """
-    entities = _parse_comparison_entities(topic)
-    if not entities:
+    if entities is None:
+        entities = _parse_comparison_entities(topic)
+    if not entities or len(entities) < 2:
         return []
 
     # Header row - uses "Dimension" per the April 9 exemplar (not "Feature")
-    header = "| Dimension | " + " | ".join(entities) + " |"
+    header = "| Dimension | " + " | ".join(map(_escape_table_cell, entities)) + " |"
     # Separator row matching column count
     separator = "|" + "|".join(["---"] * (len(entities) + 1)) + "|"
     # 9 axes from the April 9 exemplar. Model fills with topic-appropriate
@@ -1633,10 +1637,7 @@ def render_comparison_multi(
         if freshness_verdicts:
             lines.extend([f"## {label}", "", *freshness_verdicts, ""])
 
-    # Reuse the existing comparison scaffold by feeding it the synthesized
-    # topic. _parse_comparison_entities splits on " vs " so the scaffold
-    # picks up all N entities automatically.
-    scaffold = _render_comparison_scaffold(synthesized_topic)
+    scaffold = _render_comparison_scaffold(synthesized_topic, entities=entities)
     lines.extend(scaffold)
 
     footer = _render_emoji_footer(
@@ -2329,8 +2330,8 @@ def _format_item_engagement(item: schema.SourceItem) -> str:
     # blank case without adding previously-unshown keys to sources that
     # already render fine.
     if not parts:
-        for key, val in sorted(eng.items()):
-            formatted = _safe_val(val)
+        for key in sorted(eng):
+            formatted = _safe_val(schema.engagement_value(item, key))
             if formatted:
                 parts.append(f"{formatted} {key}")
     return ", ".join(parts) if parts else ""
@@ -3625,13 +3626,15 @@ def _render_source_coverage(
         "## Source Coverage",
         "",
     ]
-    sources = sorted(set(report.items_by_source) | set(report.source_status))
+    sources = sorted(set(report.items_by_source) | set(report.source_status) | set(report.errors_by_source))
     for source in sources:
         items = report.items_by_source.get(source, [])
         line = f"- {_source_label(source)}: {len(items)} item{'s' if len(items) != 1 else ''}"
         outcome = report.source_status.get(source)
         if outcome and outcome.state != health.OK:
             line += f" ({_format_outcome(outcome)})"
+        elif outcome is None and source in report.errors_by_source:
+            line += " (failed)"
         lines.append(line)
     if include_errors and report.errors_by_source:
         lines.append("")
@@ -3644,16 +3647,18 @@ def _render_source_coverage(
 
 def _render_source_outcome_note(report: schema.Report) -> list[str]:
     """Tell the synthesizer that a failed source is not evidence of silence."""
-    affected = [
-        outcome
+    affected = {
+        outcome.source: _format_outcome(outcome)
         for outcome in report.source_status.values()
         if outcome.state not in (health.OK, schema.NO_RESULTS)
-    ]
+    }
+    for source in report.errors_by_source.keys() - report.source_status.keys():
+        affected[source] = "failed"
     if not affected:
         return []
     summaries = "; ".join(
-        f"{_source_label(outcome.source)} {_format_outcome(outcome)}"
-        for outcome in sorted(affected, key=lambda item: item.source)
+        f"{_source_label(source)} {status}"
+        for source, status in sorted(affected.items())
     )
     return [
         "## Partial Coverage",
@@ -3928,6 +3933,7 @@ _FOOTER_SOURCES: list[tuple[str, str, str, str, list[tuple[str, str]]]] = [
     ),
     ("arxiv", "📄", "arXiv", "paper", []),
     ("techmeme", "📰", "Techmeme", "headline", []),
+    ("news_rss", "🗞️", "News RSS", "story", []),
     ("trustpilot", "⭐", "Trustpilot", "review", [("reviews", "reviews")]),
     # Jobs must appear so a scoped --hiring-signals run (jobs-only) still emits
     # the LAW 5 footer; without it the footer was dropped entirely.
@@ -3940,8 +3946,7 @@ _FOOTER_SOURCES: list[tuple[str, str, str, str, list[tuple[str, str]]]] = [
 def _sum_engagement(items: list[schema.SourceItem], key: str) -> int:
     total = 0
     for item in items:
-        engagement = item.engagement if isinstance(item.engagement, dict) else {}
-        numeric = _coerce_numeric(engagement.get(key))
+        numeric = _coerce_numeric(schema.engagement_value(item, key))
         if numeric is None:
             continue
         next_total = total + int(numeric)
@@ -3949,6 +3954,58 @@ def _sum_engagement(items: list[schema.SourceItem], key: str) -> int:
             return 0
         total = next_total
     return total
+
+
+def _github_repo_count_notes(report: schema.Report, items: list[schema.SourceItem]) -> list[str]:
+    """Qualify repository totals with their coverage and observation dates."""
+    notes: list[str] = []
+    measured_labels: list[str] = []
+    observed_days: set[date | None] = set()
+    for key, label, unavailable in (("stars", "stars", "stars unavailable"),
+                                    ("open_issues", "open issues/PRs", "open issue/PR count unavailable")):
+        measurements = []
+        missing = 0
+        for item in items:
+            count = _coerce_numeric(schema.engagement_value(item, key))
+            if count is None or count < 0:
+                if key in schema.github_repo_counter_fields(item):
+                    missing += 1
+                continue
+            observed = schema.github_repo_count_time(item)
+            measurements.append((count, observed.date() if observed else None))
+        # Older collectors filled a failed lookup with zero. Without a dated
+        # reading the footer cannot establish that such a zero was measured.
+        measured = sum(count > 0 or day is not None for count, day in measurements)
+        if not measured:
+            if missing:
+                notes.append(unavailable)
+            continue
+        cards = len(measurements) + missing
+        if measured < cards:
+            notes.append(f"{label} measured on {measured} of {cards} repository cards")
+        if not any(count > 0 for count, _ in measurements):
+            notes.append(f"0 {label}")
+        measured_labels.append(label)
+        observed_days.update(day for _, day in measurements)
+    cutoff = dates.parse_date(report.range_to)
+    if not measured_labels or cutoff is None:
+        return notes
+    generated = dates.parse_date(report.generated_at)
+    dated = sorted(day for day in observed_days if day is not None)
+    historical = generated is not None and generated.date() > cutoff.date()
+    undated_drill = None in observed_days and bool((report.artifacts or {}).get("drill_history"))
+    if not historical and not undated_drill and all(day == cutoff.date() for day in dated):
+        return notes
+
+    name = " and ".join(measured_labels)
+    if None in observed_days:
+        # Older reports have no per-repository receipt. A later drill can also retain old rows.
+        when = f" (report generated {generated.date()} UTC)" if generated else ""
+        notes.append(f"{name} at retrieval{when}")
+    else:
+        span = str(dated[0]) if len(dated) == 1 else f"{dated[0]} to {dated[-1]}"
+        notes.append(f"{name} observed {span} UTC")
+    return notes
 
 
 def _on_topic_items(
@@ -4036,6 +4093,8 @@ def _build_source_footer_lines(
             if total > 0 and _is_finite_number(total):
                 total_str = f"{total:,}" if total >= 1000 else str(total)
                 parts.append(f"{total_str} {word}")
+        if source_key == "github":
+            parts.extend(_github_repo_count_notes(report, counted))
         # YouTube: always append "M/N with transcripts" so a zero-transcript run
         # (typically caused by a stale yt-dlp binary) is visible at the conclusion
         # surface. Hiding zero converts a problem signal into an absence; the very
@@ -4687,6 +4746,8 @@ def _render_stats(report: schema.Report) -> list[str]:
         engagement_summary = _aggregate_engagement(source, items)
         if engagement_summary:
             parts.append(engagement_summary)
+        if source == "github":
+            parts.extend(_github_repo_count_notes(report, items))
         actor_summary = _top_actor_summary(
             source, items, subject_handle=subject_handle if source == "x" else "",
         )
@@ -4704,33 +4765,27 @@ def _render_stats(report: schema.Report) -> list[str]:
 
 
 def _assess_data_freshness(report: schema.Report) -> str | None:
-    # Job postings are roles on a board, not dated evidence of what people
-    # said: a board can hold thousands, most posted long before the window.
-    dated_items = [
-        item
-        for source, items in report.items_by_source.items()
-        if source != "jobs"
-        for item in items
-        if item.published_at
-    ]
-    if not dated_items:
+    cutoff = dates.parse_date(report.range_to)
+    ages = []
+    if cutoff is not None:
+        cutoff_day = cutoff.date()
+        for source, items in report.items_by_source.items():
+            # Job listings are inventory, not dated evidence of what people said.
+            if source == "jobs":
+                continue
+            for item in items:
+                if (item.metadata or {}).get("date_is_snapshot"):
+                    continue
+                published = dates.parse_date(item.published_at)
+                if published is not None and published.date() <= cutoff_day:
+                    ages.append((cutoff_day - published.date()).days)
+    if not ages:
         return "Limited recent data: no usable dated evidence made it into the retrieved pool."
-    recent_items = [
-        item
-        for item in dated_items
-        if (
-            _days_ago := dates.days_ago(
-                item.published_at,
-                reference_date=report.range_to,
-            )
-        )
-        is not None
-        and _days_ago <= 7
-    ]
-    if len(recent_items) < 3:
-        return f"Limited recent data: only {len(recent_items)} of {len(dated_items)} dated items are from the last 7 days."
-    if len(recent_items) * 2 < len(dated_items):
-        return f"Recent evidence is thin: only {len(recent_items)} of {len(dated_items)} dated items are from the last 7 days."
+    recent = sum(age <= 7 for age in ages)
+    if recent < 3:
+        return f"Limited recent data: only {recent} of {len(ages)} dated items are from the last 7 days."
+    if recent * 2 < len(ages):
+        return f"Recent evidence is thin: only {recent} of {len(ages)} dated items are from the last 7 days."
     return None
 
 
@@ -4791,7 +4846,7 @@ def _format_engagement(item: schema.SourceItem | None) -> str | None:
     engagement = item.engagement
     fields = ENGAGEMENT_DISPLAY.get(item.source)
     if fields:
-        text = _fmt_pairs([(engagement.get(field), label) for field, label in fields])
+        text = _fmt_pairs([(schema.engagement_value(item, field), label) for field, label in fields])
         if item.source == "reddit" and reddit_refs.score_pending(item.metadata):
             # A fresh archive snapshot reads 0 or 1 whatever the thread's
             # real score is, so it is withheld rather than shown.
@@ -4822,11 +4877,13 @@ def _fmt_pairs(pairs: list[tuple[object, str]]) -> str:
 def _format_number(value: object) -> str:
     if isinstance(value, bool):
         return str(value)
+    if isinstance(value, int):
+        if not _is_finite_number(value):
+            return ""
+        return f"{value:,}" if value >= 1000 else str(value)
     try:
         numeric = float(value)
     except (TypeError, ValueError, OverflowError):
-        if isinstance(value, int):
-            return ""
         try:
             return str(value)
         except ValueError:
@@ -4855,8 +4912,7 @@ def _aggregate_engagement(source: str, items: list[schema.SourceItem]) -> str | 
         found = False
         overflowed = False
         for item in items:
-            engagement = item.engagement if isinstance(item.engagement, dict) else {}
-            numeric = _coerce_numeric(engagement.get(field))
+            numeric = _coerce_numeric(schema.engagement_value(item, field))
             if numeric is None:
                 continue
             next_total = total + numeric
@@ -6472,7 +6528,7 @@ def _render_top_comments(
     seen: set[str] = set()
     reddit_thread_counts: dict[str, int] = {}
     for row in priority:
-        key = row["body"][:60].lower()
+        key = row["body"].casefold()
         if key in seen:
             continue
         post_id = row.get("reddit_post_id")
