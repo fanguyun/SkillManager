@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "3ed34588-0c8e-4cee-a998-c61b48e77a95",
+  "path": "docker-k8s-ops",
+  "path_key": "docker-k8s-ops",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/fanguyun/ai-skills.git",
+    "subpath": "docker-k8s-ops",
+    "branch": null
+  }
+}

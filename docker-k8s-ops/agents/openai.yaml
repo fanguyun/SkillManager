@@ -1,0 +1,7 @@
+interface:
+  display_name: "Docker & K8s 安全命令助手"
+  short_description: "只给命令不执行，自带防误操作护栏、固定格式与高频排障套路"
+  default_prompt: "使用 $docker-k8s-ops 为我生成安全的 Docker / Kubernetes 命令或排障步骤。"
+
+policy:
+  allow_implicit_invocation: true
