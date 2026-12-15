@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "e5283657-2890-487a-9c14-5f1a0bcd96e4",
+  "path": "zlib",
+  "path_key": "zlib",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "heartleo/zlib/zlib",
+    "subpath": ".agents/skills/zlib",
+    "branch": null
+  }
+}

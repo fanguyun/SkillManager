@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "f5e467dd-b928-4fee-ac0b-94e121a7af86",
+  "path": "kindle",
+  "path_key": "kindle",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "heartleo/zlib/kindle",
+    "subpath": ".agents/skills/kindle",
+    "branch": null
+  }
+}
