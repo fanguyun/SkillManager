@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "3aef9f1f-9878-4263-904b-8e8cb3430d04",
+  "path": "machine",
+  "path_key": "machine",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "airsuphq/machine-skill/machine",
+    "subpath": null,
+    "branch": null
+  }
+}
