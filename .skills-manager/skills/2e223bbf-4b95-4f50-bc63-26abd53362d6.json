@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "2e223bbf-4b95-4f50-bc63-26abd53362d6",
+  "path": "tinycharts",
+  "path_key": "tinycharts",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
