@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "6d1ecba6-eb77-43f6-993e-39efb57c516d",
+  "path": "carbon-post-training",
+  "path_key": "carbon-post-training",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "local",
+    "ref": null,
+    "subpath": null,
+    "branch": null
+  }
+}
