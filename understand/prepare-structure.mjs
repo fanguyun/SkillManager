@@ -1,9 +1,10 @@
 import { availableParallelism } from 'node:os';
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { resolveUaDir } from '../../packages/core/dist/index.js';
+import { archiveBatchArtifacts, assertAnalysisInputs, readBatchProgress } from './analysis-resume.mjs';
 
 const [root, concurrencyValue] = process.argv.slice(2);
 if (!root || process.argv.length > 4) throw new Error('Usage: node prepare-structure.mjs <projectRoot> [concurrency]');
@@ -16,10 +17,28 @@ const manifestBytes = readFileSync(join(intermediate, run.manifestFile ?? 'batch
 const manifestDigest = createHash('sha256').update(manifestBytes).digest('hex');
 const manifest = JSON.parse(manifestBytes.toString('utf8'));
 if (run.manifestDigest !== manifestDigest || typeof run.runId !== 'string') throw new Error('Batch manifest changed; rerun compute-batches');
-const jobs = [...manifest.batches].sort((a, b) =>
+assertAnalysisInputs(projectRoot, run);
+const progress = run.inputIdentity ? readBatchProgress(intermediate, run, manifest)
+  : { completedBatches: [], pendingBatches: manifest.batches };
+if (run.inputIdentity) archiveBatchArtifacts(intermediate, { pendingBatchIds: new Set(progress.pendingBatches.map(batch => batch.batchIndex)) });
+const pending = [...progress.pendingBatches].sort((a, b) =>
   b.files.reduce((sum, file) => sum + file.sizeLines, 0) - a.files.reduce((sum, file) => sum + file.sizeLines, 0) || a.batchIndex - b.batchIndex);
 const workers = [];
 const schedule = [];
+const jobs = [];
+const recordSchedule = (batch, output, document) => {
+  schedule.push({ batchIndex: batch.batchIndex, structurePath: `structure-${batch.batchIndex}.json`,
+    inputBytes: Buffer.byteLength(document) + Buffer.byteLength(JSON.stringify(batch.neighborMap ?? {}))
+      + Buffer.byteLength(JSON.stringify(batch.semanticContext ?? {})),
+    analysisStatus: output.analysisStatus, filesAnalyzed: output.filesAnalyzed });
+};
+for (const batch of pending) {
+  const filename = join(intermediate, `structure-${batch.batchIndex}.json`);
+  const cached = existsSync(filename) ? JSON.parse(readFileSync(filename, 'utf8')) : null;
+  if (run.inputIdentity && cached?.runId === run.runId && cached.manifestDigest === manifestDigest) {
+    recordSchedule(batch, cached, JSON.stringify(cached));
+  } else jobs.push(batch);
+}
 let next = 0;
 
 function dispatch(worker, input) {
@@ -51,8 +70,7 @@ try {
       const temporary = join(intermediate, `${filename}.pending-${process.pid}`);
       writeFileSync(temporary, document);
       renameSync(temporary, join(intermediate, filename));
-      schedule.push({ batchIndex: batch.batchIndex, structurePath: filename, inputBytes: Buffer.byteLength(document) + Buffer.byteLength(JSON.stringify(batch.neighborMap ?? {})),
-        analysisStatus: output.analysisStatus, filesAnalyzed: output.filesAnalyzed });
+      recordSchedule(batch, output, document);
     }
   }));
 } finally {
@@ -60,6 +78,7 @@ try {
 }
 schedule.sort((a, b) => b.inputBytes - a.inputBytes || a.batchIndex - b.batchIndex);
 const temporary = join(intermediate, `analysis-schedule.json.pending-${process.pid}`);
-writeFileSync(temporary, JSON.stringify({ runId: run.runId, manifestDigest, batches: schedule }, null, 2));
+writeFileSync(temporary, JSON.stringify({ runId: run.runId, manifestDigest,
+  completedBatches: progress.completedBatches, batches: schedule }, null, 2));
 renameSync(temporary, join(intermediate, 'analysis-schedule.json'));
-console.log(`Prepared ${schedule.length} batches with ${workers.length} reusable structure workers`);
+console.log(`Prepared ${schedule.length} pending batches with ${workers.length} reusable structure workers; retained ${progress.completedBatches.length} completed batches`);

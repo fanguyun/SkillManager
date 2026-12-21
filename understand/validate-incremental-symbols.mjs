@@ -1,24 +1,17 @@
 /** Shared merge/finalize gate with validated inbound-edge reconciliation. */
-import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { readIncrementalFailures } from './incremental-analysis-report.mjs';
 import { createHash } from 'node:crypto';
+import { loadCore } from '../../scripts/check-core-build.mjs';
 
 const skillDir = dirname(fileURLToPath(import.meta.url));
 const pluginRoot = resolve(skillDir, '../..');
-const require = createRequire(join(pluginRoot, 'package.json'));
 let corePromise;
 async function getCore() {
-  corePromise ??= (async () => {
-    try {
-      return await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-    } catch {
-      return import(pathToFileURL(join(pluginRoot, 'packages/core/dist/index.js')).href);
-    }
-  })();
+  corePromise ??= loadCore(pluginRoot);
   return corePromise;
 }
 
@@ -150,7 +143,7 @@ function sourceSymbols(evidence) {
       symbols.push({ kind: 'callable', owner: unknownOwner || !classVerified ? null : cls.name, name, lineRange: cls.lineRange });
     }
   }
-  return symbols;
+  return evidence.language === 'kotlin' ? symbols.map(symbol => ({ ...symbol, language: 'kotlin' })) : symbols;
 }
 
 function ambiguousOwner(symbol, source) {
@@ -195,15 +188,18 @@ function hasPreservedIdentity(node, previous, current, sameRevision = false) {
 function matchCandidates(node, graph, symbols) {
   const kind = symbolKind(node);
   const names = nodeNames(node);
+  const matchesName = (symbol, name) => names.has(qualifiedName(name)) || symbol.language === 'kotlin'
+    && [...names].some(candidate => candidate.replaceAll('`', '') === qualifiedName(name));
   let candidates = symbols.filter(symbol => symbol.kind === kind && (
-    names.has(qualifiedName(symbol.name))
-    || (symbol.owner && names.has(qualifiedName(`${symbol.owner}.${symbol.name}`)))
+    matchesName(symbol, symbol.name)
+    || (symbol.owner && matchesName(symbol, `${symbol.owner}.${symbol.name}`))
   ));
   const qualified = candidates.filter(symbol => symbol.owner
-    && names.has(qualifiedName(`${symbol.owner}.${symbol.name}`)));
+    && matchesName(symbol, `${symbol.owner}.${symbol.name}`));
   if (qualified.length) candidates = qualified;
   const owners = classOwners(node, graph).map(parent => qualifiedName(parent.name));
-  if (owners.length) candidates = candidates.filter(symbol => symbol.owner !== null && owners.includes(qualifiedName(symbol.owner)));
+  if (owners.length) candidates = candidates.filter(symbol => symbol.owner !== null
+    && owners.some(owner => (symbol.language === 'kotlin' ? owner.replaceAll('`', '') : owner) === qualifiedName(symbol.owner)));
   return candidates;
 }
 
@@ -279,7 +275,7 @@ export function compareFileSymbols(previous, current, baseEvidence, headEvidence
       entry.reason = 'Strict parser lacks valid scoped symbol evidence; rebuild the core package';
     } else if (!old || baseEvidence?.status !== 'succeeded' || headEvidence?.status !== 'succeeded') {
       entry.reason = 'Old symbol cannot be mapped uniquely, or source parsing is unavailable/failed';
-    } else if (baseEvidence.language === 'cpp' && old.name.includes('::')) {
+    } else if (baseEvidence.language === 'cpp' && (old.name.includes('::') || old.owner?.includes('::'))) {
       entry.reason = 'Compound C++ qualification does not establish a verified receiver identity';
     } else if (unstableSpelling(old)) {
       entry.reason = 'Old source spelling does not establish a stable name or owner';
@@ -306,7 +302,7 @@ export function compareFileSymbols(previous, current, baseEvidence, headEvidence
         entry.reason = 'Symbol still exists in current source but is missing or ambiguous in the new graph';
       } else if (matches.length > 1) {
         entry.reason = 'Current source has ambiguous same-name symbols';
-      } else if (headSource.length === 0) {
+      } else if (headSource.length === 0 && headEvidence.language !== 'kotlin') {
         entry.reason = 'Empty structural extraction is not proof of deletion';
       } else if (headSource.some(symbol => symbol.kind === old.kind && symbol.name === old.name && symbol.owner !== null
         && qualifiedName(symbol.owner).replace(/\s+/g, '') === qualifiedName(old.owner).replace(/\s+/g, ''))) {
@@ -417,11 +413,19 @@ export async function validateIncrementalSymbols(projectRoot, { graph, intermedi
       }
       return evidence;
     };
-    const fileGraph = filePath => {
-      const nodes = graph.nodes.filter(node => normalizePath(node.filePath) === filePath);
-      const ids = new Set(nodes.map(node => node.id));
-      return { nodes, edges: graph.edges.filter(edge => ids.has(edge.source) && ids.has(edge.target)) };
-    };
+    const graphsByPath = new Map();
+    const pathsById = new Map();
+    for (const node of graph.nodes) {
+      const path = normalizePath(node.filePath);
+      pathsById.set(node.id, path);
+      if (!graphsByPath.has(path)) graphsByPath.set(path, { nodes: [], edges: [] });
+      graphsByPath.get(path).nodes.push(node);
+    }
+    for (const edge of graph.edges) {
+      const path = pathsById.get(edge.source);
+      if (graphsByPath.has(path) && path === pathsById.get(edge.target)) graphsByPath.get(path).edges.push(edge);
+    }
+    const fileGraph = filePath => graphsByPath.get(filePath) ?? { nodes: [], edges: [] };
     for (const previous of baseline.files) {
       if (failedPaths.has(previous.filePath)) continue;
       const current = fileGraph(previous.filePath);

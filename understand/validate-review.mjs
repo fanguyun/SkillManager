@@ -2,6 +2,8 @@ import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { assertPublicationComplete, resolveUaDir, validateGraph } from '../../packages/core/dist/index.js';
 import { assertFileCoverage, readJson, validateFullAnalysis, verifySourceSnapshot } from './full-analysis-contract.mjs';
+import { assertStructuralRelationships } from '../../scripts/lib/source-relationships.mjs';
+import { assertAnalysisInputs, readAnalysisRun } from './analysis-resume.mjs';
 
 const [argument, mode] = process.argv.slice(2);
 if (!argument || !['full', 'published'].includes(mode) || process.argv.length !== 4) {
@@ -15,6 +17,7 @@ const candidate = readJson(join(intermediate, 'assembled-graph.json'));
 const scan = readJson(join(intermediate, 'scan-result.json'));
 let analysis;
 if (mode === 'full') {
+  assertAnalysisInputs(root, readAnalysisRun(root).run);
   analysis = validateFullAnalysis(root, candidate).analysis;
 } else {
   const previous = readJson(join(uaDir, 'knowledge-graph.json'));
@@ -33,6 +36,7 @@ if (analysis && JSON.stringify([...analysis.expectedFiles].sort()) !== JSON.stri
   throw new Error('Review inventory does not match the analysis report');
 }
 assertFileCoverage(candidate.nodes, completed, 'review candidate');
+assertStructuralRelationships(candidate.nodes, candidate.edges);
 const failedFiles = new Set(analysis?.failures.flatMap(failure => failure.filePath ? [failure.filePath] : []) ?? []);
 if (candidate.nodes.some(node => failedFiles.has(node.filePath))) throw new Error('Failed files must not contribute graph nodes');
 if (analysis) candidate.analysis = analysis;
@@ -44,9 +48,8 @@ const graph = validation.data;
 const failedPhases = new Set(analysis?.failures.filter(failure => !failure.filePath).map(failure => failure.stage) ?? []);
 const issues = [];
 const warnings = [];
-const domain = graph.nodes.some(node => ['domain', 'flow', 'step'].includes(node.type));
-if (!graph.layers.length && !domain && !failedPhases.has('architecture')) issues.push('Architecture layers are missing without a recorded failure');
-if (!graph.tour.length && !domain && !failedPhases.has('tour')) issues.push('Tour is missing without a recorded failure');
+if (!graph.layers.length && !failedPhases.has('architecture')) issues.push('Architecture layers are missing without a recorded failure');
+if (!graph.tour.length && !failedPhases.has('tour')) issues.push('Tour is missing without a recorded failure');
 for (const [phase, entries] of [['architecture', graph.layers], ['tour', graph.tour]]) {
   if (failedPhases.has(phase) && entries.length) issues.push(`Failed ${phase} must not contribute output`);
 }

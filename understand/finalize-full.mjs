@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildFingerprintStore, builtinLanguageConfigs, commitAnalysisPublication, PluginRegistry, recoverAnalysisPublication, registerAllParsers, resolveUaDir, stageAnalysisPublication, TreeSitterPlugin, validateGraph } from '../../packages/core/dist/index.js';
 import { readJson, validateFullAnalysis, verifySourceSnapshot } from './full-analysis-contract.mjs';
+import { assertAnalysisInputs, readAnalysisRun } from './analysis-resume.mjs';
 
 const [argument] = process.argv.slice(2);
 if (!argument || process.argv.length !== 3) throw new Error('Usage: node finalize-full.mjs <projectRoot>');
@@ -9,6 +10,7 @@ const root = realpathSync(argument);
 const uaDir = resolveUaDir(root);
 recoverAnalysisPublication(uaDir);
 const intermediate = join(uaDir, 'intermediate');
+assertAnalysisInputs(root, readAnalysisRun(root).run);
 const candidate = readJson(join(intermediate, 'assembled-graph.json'));
 const { scan, analysis } = validateFullAnalysis(root, candidate);
 const files = analysis.completedFiles;
@@ -29,7 +31,7 @@ const parser = new TreeSitterPlugin(configs);
 await parser.init();
 const registry = new PluginRegistry();
 registry.register(parser);
-registerAllParsers(registry);
+await registerAllParsers(registry);
 const fingerprints = buildFingerprintStore(root, files, registry, commit, {
   structuralFingerprintLanguages: new Set(configs.map(config => config.id)),
 });

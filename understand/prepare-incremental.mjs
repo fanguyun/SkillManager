@@ -38,6 +38,9 @@ import {
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { AnalysisReportSchema } from '../../packages/core/dist/schema.js';
+import { indexIncrementalGraph } from './incremental-graph-context.mjs';
+import { assertAnalysisInputs, captureAnalysisIdentity, readAnalysisConfiguration, stableDigest } from './analysis-resume.mjs';
+import { assertScanResult } from './scan-result-contract.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pluginRoot = resolve(__dirname, '../..');
@@ -100,10 +103,13 @@ function isGeneratedArtifact(path) {
 
 function isImportResolverConfig(path) {
   const name = path.split('/').at(-1);
-  return name === 'tsconfig.json'
+  return /\.jsonc?$/.test(name)
+    || name.endsWith('.cs')
+    || name.endsWith('.csproj')
     || name === 'go.mod'
-    || name === 'composer.json'
-    || name === 'Package.swift';
+    || name === 'Package.swift'
+    || name === 'pnpm-workspace.yaml'
+    || name === 'pnpm-workspace.yml';
 }
 
 function readJson(path, fallback = null) {
@@ -308,7 +314,7 @@ async function buildCurrentFingerprints(projectRoot, paths, headCommit) {
     await treeSitter.init();
     const registry = new PluginRegistry();
     registry.register(treeSitter);
-    registerAllParsers(registry);
+    await registerAllParsers(registry);
     const structuralFingerprintLanguages = new Set(tsConfigs.map(config => config.id));
     return buildFingerprintStore(projectRoot, paths, registry, headCommit, {
       structuralFingerprintLanguages,
@@ -424,12 +430,13 @@ function refreshImportMap({ projectRoot, intermediateDir, previousScan, currentS
     const candidate = Object.hasOwn(selective, path)
       ? selective[path]
       : previousScan?.importMap?.[path];
-    importMap[path] = Array.isArray(candidate)
-      ? sorted(candidate.filter(target => typeof target === 'string' && currentPaths.has(target)))
-      : [];
+    if (!Array.isArray(candidate)) throw new Error(`Import extraction omitted required inventory entry: ${path}`);
+    importMap[path] = sorted(candidate.filter(target => typeof target === 'string' && currentPaths.has(target)));
   }
   return {
     importMap,
+    namespaceImportMap: extraction.namespaceImportMap,
+    csharpNamespaces: extraction.csharpNamespaces,
     failures: failures.map(failure => ({ stage: 'structure', filePath: failure.path, message: `Import extraction: ${failure.message}`.trim() })),
   };
 }
@@ -468,12 +475,16 @@ function pruneExistingGraph(graph, pathsToReplace, importPathsToRefresh = new Se
 function parseArgs(argv) {
   const positionals = [];
   const excludePatterns = [];
+  let configurationPath;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--exclude') {
       const value = argv[++i];
       if (!value || value.startsWith('--')) throw new Error('--exclude requires patterns');
       excludePatterns.push(...value.split(',').map(item => item.trim()).filter(Boolean));
+    } else if (arg === '--analysis-config') {
+      configurationPath = argv[++i];
+      if (!configurationPath || configurationPath.startsWith('--')) throw new Error('--analysis-config requires a JSON file');
     } else if (arg.startsWith('--')) {
       throw new Error(`Unknown option: ${arg}`);
     } else {
@@ -485,13 +496,17 @@ function parseArgs(argv) {
       'Usage: node prepare-incremental.mjs <projectRoot> <baseCommit> [--exclude <patterns>]',
     );
   }
-  return { projectRoot: positionals[0], baseCommit: positionals[1], excludePatterns };
+  return { projectRoot: positionals[0], baseCommit: positionals[1], excludePatterns, configurationPath };
 }
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const projectRoot = realpathSync(args.projectRoot);
   const uaDir = resolveUaDir(projectRoot);
+  const defaultConfigurationPath = join(uaDir, 'intermediate', 'analysis-config.json');
+  const configurationFile = args.configurationPath ? resolve(args.configurationPath)
+    : existsSync(defaultConfigurationPath) ? defaultConfigurationPath : null;
+  const analysisConfiguration = readAnalysisConfiguration(configurationFile);
   recoverAnalysisPublication(uaDir);
   const intermediateDir = join(uaDir, 'intermediate');
   mkdirSync(intermediateDir, { recursive: true });
@@ -526,25 +541,23 @@ async function main() {
   );
   const baselineSnapshotPath = join(intermediateDir, 'incremental-baseline.json');
   const existingSnapshot = readJson(baselineSnapshotPath, null);
-  const baselineScan = existingSnapshot?.baseCommit === baseCommit
+  const snapshotMatches = existingSnapshot?.baseCommit === baseCommit
+    && (!existingSnapshot.projectRoot || existingSnapshot.projectRoot === projectRoot);
+  const baselineScan = snapshotMatches
     ? existingSnapshot.scan
     : oldScan;
-  const baselineGraph = existingSnapshot?.baseCommit === baseCommit && existingSnapshot.graph
+  const baselineGraph = snapshotMatches && existingSnapshot.graph
     ? existingSnapshot.graph
     : graph;
   if (!Array.isArray(baselineGraph.nodes) || !Array.isArray(baselineGraph.edges)) {
     throw new Error('A valid previous graph is required for incremental symbol protection');
   }
-  if (existingSnapshot?.baseCommit !== baseCommit || !existingSnapshot.graph) {
+  if (!snapshotMatches || !existingSnapshot.graph) {
     if (graph?.project?.gitCommitHash && graph.project.gitCommitHash !== baseCommit) {
       throw new Error('Previous graph commit does not match the requested base and no symbol baseline exists; cannot safely retry');
     }
-    atomicWriteJson(baselineSnapshotPath, { baseCommit, scan: baselineScan, graph: baselineGraph });
+    atomicWriteJson(baselineSnapshotPath, { projectRoot, baseCommit, scan: baselineScan, graph: baselineGraph });
   }
-  // A failed prior attempt can leave complete or split analyzer batches behind.
-  // Remove only known internal scratch names before planning the retry so the
-  // merge cannot resurrect deleted nodes from stale output.
-  clearIncrementalScratch(intermediateDir);
 
   const currentScanPath = join(intermediateDir, 'current-scan.json');
   const currentScan = runScan(projectRoot, currentScanPath, args.excludePatterns);
@@ -665,18 +678,24 @@ async function main() {
   const missingImportEntries = currentInventory.filter(
     path => !Object.hasOwn(baselineScan?.importMap ?? {}, path),
   );
+  const changedPathSet = new Set(currentChangedPaths);
+  const rubyResolutionContextChanged = currentScan.files.some(
+    file => file.language === 'ruby' && changedPathSet.has(file.path),
+  );
   // Adding/removing a resolution candidate can change an unchanged importer's
   // winner (foo.ts vs foo.js vs foo/index.ts). Resolver configuration edits
   // likewise affect importers that did not change. Recompute the complete map
   // for those inventory/context changes; ordinary file edits remain selective.
   const importResolutionContextChanged =
-    analysis.newFiles.length > 0
+    requiresBaselineRebuild
+    || analysis.newFiles.length > 0
     || deletedFiles.length > 0
+    || rubyResolutionContextChanged
     || currentChangedPaths.some(isImportResolverConfig);
   const importAnalysisPaths = importResolutionContextChanged
     ? currentInventory
     : sorted([...currentChangedPaths, ...missingImportEntries]);
-  const { importMap, failures: importFailures } = refreshImportMap({
+  const { importMap, namespaceImportMap, csharpNamespaces, failures: importFailures } = refreshImportMap({
     projectRoot,
     intermediateDir,
     previousScan: baselineScan,
@@ -700,14 +719,19 @@ async function main() {
     filteredByIgnore: currentScan.filteredByIgnore,
     estimatedComplexity: currentScan.estimatedComplexity,
     importMap,
+    ...(namespaceImportMap === undefined ? {} : { namespaceImportMap }),
+    ...(csharpNamespaces === undefined ? {} : { csharpNamespaces }),
     importFailures: importFailures.map(failure => ({ path: failure.filePath, stage: 'file-analyze', message: failure.message })),
   };
   delete refreshedScan.scriptCompleted;
   delete refreshedScan.stats;
+  if (namespaceImportMap === undefined) delete refreshedScan.namespaceImportMap;
+  if (csharpNamespaces === undefined) delete refreshedScan.csharpNamespaces;
   if (!Object.hasOwn(refreshedScan, 'name')) refreshedScan.name = basename(projectRoot);
   if (!Object.hasOwn(refreshedScan, 'description')) refreshedScan.description = 'No description available';
   if (!Array.isArray(refreshedScan.languages)) refreshedScan.languages = [];
   if (!Array.isArray(refreshedScan.frameworks)) refreshedScan.frameworks = [];
+  assertScanResult(refreshedScan);
 
   // Generated-only commits intentionally keep every baseline artifact tied to
   // the last analyzed source commit. Other zero-token paths still refresh the
@@ -716,6 +740,8 @@ async function main() {
 
   const plan = {
     runId: randomUUID(),
+    analysisConfiguration,
+    configurationFile,
     baseCommit,
     headCommit,
     action: decision.action,
@@ -732,6 +758,17 @@ async function main() {
     rerunReview: previousAnalysis?.failures.some(failure => failure.stage === 'review') ?? false,
     reason: decision.reason,
   };
+  const inputIdentity = captureAnalysisIdentity(projectRoot, refreshedScan, analysisConfiguration, { baseCommit, configurationFile }, { verify: false });
+  plan.preparationDigest = stableDigest({ inputIdentity, baselineGraph, oldFingerprints, plan: { ...plan, runId: undefined } });
+  const previousPlan = readJson(join(intermediateDir, 'incremental-plan.json'));
+  const previousRun = readJson(join(intermediateDir, 'analysis-run.json'));
+  if (previousPlan?.preparationDigest === plan.preparationDigest && previousRun?.inputIdentity
+    && previousRun.context?.incrementalRunId === previousPlan.runId) {
+    assertAnalysisInputs(projectRoot, previousRun);
+    process.stdout.write(`Resumed incremental plan: ${previousPlan.action}; completed batch checkpoints retained\n`);
+    return;
+  }
+  clearIncrementalScratch(intermediateDir);
   if (importFailures.length) {
     atomicWriteJson(join(intermediateDir, 'incremental-failures.json'), { runId: plan.runId, failures: importFailures });
   }
@@ -746,30 +783,32 @@ async function main() {
 
   // Always derive this manifest from the immutable pre-update graph, including
   // on repeated prepare calls after an unsuccessful merge/finalization.
-  const baselinePaths = new Map(baselineGraph.nodes.map(node => [node.id, normalizeRelativePath(node.filePath)]));
+  const graphContext = indexIncrementalGraph(baselineGraph, keptNodeIds, currentInventorySet);
   const symbolFiles = filesToReanalyze.map(filePath => {
     const pending = previousAnalysis?.recovery?.find(file => file.filePath === filePath);
     if (pending) return pending;
-    const nodes = baselineGraph.nodes.filter(node => normalizeRelativePath(node.filePath) === filePath);
-    const ids = new Set(nodes.map(node => node.id));
+    const nodes = graphContext.nodesByPath.get(filePath) ?? [];
     return {
       filePath,
       sourceCommit: baseCommit,
-      dependentFiles: sorted(baselineGraph.edges.filter(edge => edge.type !== 'imports' && ids.has(edge.target) && !ids.has(edge.source))
-        .map(edge => baselinePaths.get(edge.source))
-        .filter(path => currentInventorySet.has(path))),
+      dependentFiles: sorted(graphContext.dependentFiles.get(filePath) ?? []),
       nodes,
-      edges: baselineGraph.edges.filter(edge => ids.has(edge.source) && ids.has(edge.target)),
+      edges: graphContext.internalEdges.get(filePath) ?? [],
       // No analyzer revisits the files these edges start from, so symbol
       // validation maps their targets onto the new nodes instead. Imports are
       // rebuilt from the refreshed import map.
-      inboundEdges: baselineGraph.edges.filter(
-        edge => keptNodeIds.has(edge.source) && ids.has(edge.target) && edge.type !== 'imports',
-      ),
+      inboundEdges: graphContext.inboundEdges.get(filePath) ?? [],
     };
   });
   atomicWriteJson(join(intermediateDir, 'incremental-symbol-baseline.json'), {
     version: 1, baseCommit, headCommit, files: symbolFiles,
+  });
+  atomicWriteJson(join(intermediateDir, 'incremental-semantic-context.json'), {
+    version: 1, runId: plan.runId, baseCommit, headCommit,
+    candidatesByPath: Object.fromEntries(filesToReanalyze.map(filePath => [filePath,
+      [...(graphContext.semanticTargets.get(filePath)?.values() ?? [])]
+        .sort((left, right) => comparePaths(left.id, right.id)),
+    ])),
   });
   const retryPath = join(intermediateDir, 'incremental-symbol-retry.json');
   const retry = readJson(retryPath);

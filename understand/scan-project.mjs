@@ -148,6 +148,7 @@ const LANGUAGE_BY_EXT = Object.freeze({
   '.cxx': 'cpp',
   '.hpp': 'cpp',
   '.hxx': 'cpp',
+  '.hh': 'cpp',
   // Vue / Svelte (no tree-sitter extractor, but project-scanner contract
   // lists them as code languages — downstream import map will return [])
   '.vue': 'vue',
@@ -869,10 +870,11 @@ async function main() {
     },
   };
 
-  writeFileSync(outputPath, JSON.stringify(output, null, 2), 'utf-8');
-
-  if (!existsSync(outputPath)) {
-    throw new Error(`output file missing after write: ${outputPath}`);
+  if (outputPath === '-') {
+    process.stdout.write(`${JSON.stringify(output)}\n`);
+  } else {
+    writeFileSync(outputPath, JSON.stringify(output, null, 2), 'utf-8');
+    if (!existsSync(outputPath)) throw new Error(`output file missing after write: ${outputPath}`);
   }
 
   process.stderr.write(

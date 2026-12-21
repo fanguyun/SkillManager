@@ -23,6 +23,7 @@ import {
 import { validateIncrementalSymbols, formatSymbolReport } from './validate-incremental-symbols.mjs';
 import { incrementalAnalysisReport, readIncrementalFailures } from './incremental-analysis-report.mjs';
 import { verifySourceSnapshot } from './full-analysis-contract.mjs';
+import { validateIncrementalBatches } from './analysis-resume.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pluginRoot = resolve(__dirname, '../..');
@@ -407,6 +408,7 @@ async function main() {
   const patch = readJson(join(intermediateDir, 'fingerprint-patch.json'));
   const scan = readJson(join(intermediateDir, 'scan-result.json'), { totalFiles: 0 });
   if (!plan || !patch) throw new Error('Incremental plan or fingerprint patch is missing');
+  validateIncrementalBatches(projectRoot);
   const failures = readIncrementalFailures(intermediateDir, plan);
   const failedPaths = new Set(failures.flatMap(failure => failure.filePath ? [failure.filePath] : []));
   const failedPhases = new Set(failures.filter(failure => !failure.filePath).map(failure => failure.stage));

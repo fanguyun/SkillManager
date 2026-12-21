@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { contentHash, FINGERPRINT_ANALYSIS_POLICY, recoverAnalysisPublication, resolveUaDir, validateGraph } from '../../packages/core/dist/index.js';
 import { assertFileCoverage, readJson, verifySourceSnapshot } from './full-analysis-contract.mjs';
+import { assertStructuralRelationships } from '../../scripts/lib/source-relationships.mjs';
 
 const [argument, flag, failureMessage] = process.argv.slice(2);
 if (!argument || (process.argv.length !== 3 && !(process.argv.length === 5 && flag === '--failure' && failureMessage?.trim()))) throw new Error('Usage: node finalize-review.mjs <projectRoot> [--failure <message>]');
@@ -35,6 +36,7 @@ if (previous.analysis && JSON.stringify([...previous.analysis.expectedFiles].sor
   throw new Error('Reviewed analysis inventory does not match the current source');
 }
 assertFileCoverage(graph.nodes, files, 'reviewed graph');
+assertStructuralRelationships(graph.nodes, graph.edges);
 const failed = new Set(previous.analysis?.failures.flatMap(failure => failure.filePath ? [failure.filePath] : []) ?? []);
 if (graph.nodes.some(node => failed.has(node.filePath))) throw new Error('Review cannot introduce nodes for failed files');
 if (Object.keys(fingerprints.files).length !== files.length) throw new Error('Published fingerprint inventory is incomplete');
