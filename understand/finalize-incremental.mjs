@@ -11,9 +11,8 @@
  * A generated-artifact-only SKIP deliberately advances nothing.
  */
 
-import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   existsSync,
   readFileSync,
@@ -25,18 +24,10 @@ import { incrementalAnalysisReport, readIncrementalFailures } from './incrementa
 import { verifySourceSnapshot } from './full-analysis-contract.mjs';
 import { validateIncrementalBatches } from './analysis-resume.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const pluginRoot = resolve(__dirname, '../..');
-const require = createRequire(resolve(pluginRoot, 'package.json'));
-
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  core = await import(pathToFileURL(resolve(pluginRoot, 'packages/core/dist/index.js')).href);
-}
-
-const { commitAnalysisPublication, FINGERPRINT_ANALYSIS_POLICY, recoverAnalysisPublication, resolveUaDir, stageAnalysisPublication, validateGraph } = core;
+import { commitAnalysisPublication, recoverAnalysisPublication, stageAnalysisPublication } from '../../packages/core/dist/persistence/publication.js';
+import { FINGERPRINT_ANALYSIS_POLICY } from '../../packages/core/dist/fingerprint.js';
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
+import { validateGraph } from '../../packages/core/dist/schema.js';
 const LAYER_NODE_TYPES = new Set([
   'file',
   'config',

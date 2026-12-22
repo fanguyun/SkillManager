@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, posix } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createIgnoreFilter, resolveUaDir } from '../../packages/core/dist/index.js';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+import { createIgnoreFilter } from '../../packages/core/dist/ignore-filter.js';
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
 import { AnalysisReportSchema, AnalysisFailureSchema } from '../../packages/core/dist/schema.js';
 import { assertScanResult } from './scan-result-contract.mjs';
 import { assertSourceAttribution } from './analysis-node-contract.mjs';
 import { assertStructuralRelationships } from '../../scripts/lib/source-relationships.mjs';
+import { scanProject } from './scan-project.mjs';
 
 const wholeFileTypes = new Set(['file', 'config', 'document', 'service', 'pipeline', 'schema', 'resource', 'table', 'endpoint']);
 export const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -163,10 +164,8 @@ export function verifySourceSnapshot(projectRoot, scan, commit, { allowAdvancedH
     throw new Error('Scan snapshot is incomplete; rerun project-scanner with --exclude-analysis-data');
   }
   const verificationPath = join(resolveUaDir(projectRoot), 'intermediate', 'publication-scan.json');
-  const scanArgs = [join(dirname(fileURLToPath(import.meta.url)), 'scan-project.mjs'), projectRoot, readOnly ? '-' : verificationPath, '--exclude-analysis-data'];
-  if (scan.excludePatterns.length) scanArgs.push('--exclude', scan.excludePatterns.join(','));
-  const output = execFileSync(process.execPath, scanArgs, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
-  const currentScan = readOnly ? JSON.parse(output.toString('utf8')) : readJson(verificationPath);
+  const currentScan = scanProject(projectRoot, { excludePatterns: scan.excludePatterns, excludeAnalysisData: true });
+  if (!readOnly) writeFileSync(verificationPath, JSON.stringify(currentScan, null, 2), 'utf8');
   if (currentScan.failures.length || currentScan.contentDigest !== scan.contentDigest) {
     throw new Error('Source inventory changed since analysis; graph baseline not published');
   }

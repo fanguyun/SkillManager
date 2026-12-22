@@ -60,7 +60,7 @@
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { dirname, resolve, join, basename, extname, relative, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import {
   existsSync,
   lstatSync,
@@ -77,22 +77,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const pluginRoot = resolve(__dirname, '../..');
 const require = createRequire(resolve(pluginRoot, 'package.json'));
 
-// ---------------------------------------------------------------------------
-// Resolve @understand-anything/core
-//
-// Two-step resolution: try the workspace-linked package first, fall back to
-// the installed plugin cache layout. pathToFileURL() is required on Windows
-// because dynamic import() of raw "C:\..." paths throws
-// ERR_UNSUPPORTED_ESM_URL_SCHEME (Node parses "C:" as a URL scheme).
-// ---------------------------------------------------------------------------
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  core = await import(pathToFileURL(resolve(pluginRoot, 'packages/core/dist/index.js')).href);
-}
-
-const { createIgnoreFilter, resolveUaDir } = core;
+import { createIgnoreFilter } from '../../packages/core/dist/ignore-filter.js';
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
 
 // ---------------------------------------------------------------------------
 // Language detection
@@ -745,18 +731,27 @@ async function main() {
     process.exit(1);
   }
 
+  const output = scanProject(projectRoot, { excludePatterns, excludeAnalysisData });
+  if (outputPath === '-') {
+    process.stdout.write(`${JSON.stringify(output)}\n`);
+  } else {
+    writeFileSync(outputPath, JSON.stringify(output, null, 2), 'utf-8');
+    if (!existsSync(outputPath)) throw new Error(`output file missing after write: ${outputPath}`);
+  }
+  process.stderr.write(
+    `scan-project: filesScanned=${output.totalFiles} ` +
+    `filteredByIgnore=${output.filteredByIgnore} ` +
+    `complexity=${output.estimatedComplexity}\n`,
+  );
+}
+
+export function scanProject(projectRoot, { excludePatterns = [], excludeAnalysisData = false } = {}) {
   if (!existsSync(projectRoot)) {
-    process.stderr.write(
-      `scan-project.mjs failed: projectRoot does not exist: ${projectRoot}\n`,
-    );
-    process.exit(1);
+    throw new Error(`projectRoot does not exist: ${projectRoot}`);
   }
   const projectRootStat = statSync(projectRoot);
   if (!projectRootStat.isDirectory()) {
-    process.stderr.write(
-      `scan-project.mjs failed: projectRoot is not a directory: ${projectRoot}\n`,
-    );
-    process.exit(1);
+    throw new Error(`projectRoot is not a directory: ${projectRoot}`);
   }
 
   const failures = [];
@@ -870,18 +865,7 @@ async function main() {
     },
   };
 
-  if (outputPath === '-') {
-    process.stdout.write(`${JSON.stringify(output)}\n`);
-  } else {
-    writeFileSync(outputPath, JSON.stringify(output, null, 2), 'utf-8');
-    if (!existsSync(outputPath)) throw new Error(`output file missing after write: ${outputPath}`);
-  }
-
-  process.stderr.write(
-    `scan-project: filesScanned=${fileEntries.length} ` +
-    `filteredByIgnore=${filteredByIgnore} ` +
-    `complexity=${estimatedComplexity}\n`,
-  );
+  return output;
 }
 
 // ---------------------------------------------------------------------------

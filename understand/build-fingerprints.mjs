@@ -28,36 +28,10 @@
  * Exit code: 0 on success (including 0 files analyzed); non-zero on error.
  */
 
-import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-// skills/understand/ -> plugin root is two dirs up
-const pluginRoot = resolve(__dirname, '../..');
-const require = createRequire(resolve(pluginRoot, 'package.json'));
-
-// ---------------------------------------------------------------------------
-// Resolve @understand-anything/core (matches extract-structure.mjs).
-// pathToFileURL() is required for Windows: dynamic import() of a raw
-// "C:\..." path throws ERR_UNSUPPORTED_ESM_URL_SCHEME.
-// ---------------------------------------------------------------------------
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  core = await import(pathToFileURL(resolve(pluginRoot, 'packages/core/dist/index.js')).href);
-}
-
-const {
-  TreeSitterPlugin,
-  PluginRegistry,
-  builtinLanguageConfigs,
-  registerAllParsers,
-  buildFingerprintStore,
-  saveFingerprints,
-} = core;
+import { buildFingerprintStore } from '../../packages/core/dist/fingerprint.js';
+import { saveFingerprints } from '../../packages/core/dist/persistence/index.js';
+import { createFingerprintRegistry } from '../../scripts/lib/fingerprint-runtime.mjs';
 
 async function main() {
   const [, , inputPath] = process.argv;
@@ -78,18 +52,7 @@ async function main() {
     );
   }
 
-  // Create tree-sitter plugin with all configs that have WASM grammars,
-  // mirroring extract-structure.mjs so the baseline matches the comparison
-  // logic used during auto-updates.
-  const tsConfigs = builtinLanguageConfigs.filter((c) => c.treeSitter);
-  const tsPlugin = new TreeSitterPlugin(tsConfigs);
-  await tsPlugin.init();
-
-  const registry = new PluginRegistry();
-  registry.register(tsPlugin);
-  await registerAllParsers(registry);
-
-  const structuralFingerprintLanguages = new Set(tsConfigs.map(config => config.id));
+  const { registry, structuralFingerprintLanguages } = await createFingerprintRegistry(filePaths);
   const store = buildFingerprintStore(projectRoot, filePaths, registry, gitCommitHash, {
     structuralFingerprintLanguages,
   });

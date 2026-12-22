@@ -1,6 +1,8 @@
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertPublicationComplete, resolveUaDir, validateGraph } from '../../packages/core/dist/index.js';
+import { assertPublicationComplete } from '../../packages/core/dist/persistence/publication.js';
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
+import { validateGraph } from '../../packages/core/dist/schema.js';
 import { assertFileCoverage, readJson, validateFullAnalysis, verifySourceSnapshot } from './full-analysis-contract.mjs';
 import { assertStructuralRelationships } from '../../scripts/lib/source-relationships.mjs';
 import { assertAnalysisInputs, readAnalysisRun } from './analysis-resume.mjs';

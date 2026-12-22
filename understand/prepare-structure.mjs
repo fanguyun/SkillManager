@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
-import { resolveUaDir } from '../../packages/core/dist/index.js';
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
 import { archiveBatchArtifacts, assertAnalysisInputs, readBatchProgress } from './analysis-resume.mjs';
 
 const [root, concurrencyValue] = process.argv.slice(2);

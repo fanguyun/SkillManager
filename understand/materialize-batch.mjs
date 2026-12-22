@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { resolveUaDir } from '../../packages/core/dist/index.js';
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
 import { materializeAnalysis } from '../../scripts/lib/materialize-analysis.mjs';
 
 const [projectRoot, extractionPath, annotationsPath, outputPath] = process.argv.slice(2);

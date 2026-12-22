@@ -1,6 +1,6 @@
 import { renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { resolveUaDir } from '../../packages/core/dist/index.js';
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
 import { AnalysisFailureSchema } from '../../packages/core/dist/schema.js';
 import { readJson } from './full-analysis-contract.mjs';
 import { readIncrementalFailures } from './incremental-analysis-report.mjs';

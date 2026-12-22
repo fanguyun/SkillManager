@@ -1,7 +1,10 @@
 import { readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { contentHash, FINGERPRINT_ANALYSIS_POLICY, recoverAnalysisPublication, resolveUaDir, validateGraph } from '../../packages/core/dist/index.js';
+import { contentHash, FINGERPRINT_ANALYSIS_POLICY } from '../../packages/core/dist/fingerprint.js';
+import { recoverAnalysisPublication } from '../../packages/core/dist/persistence/publication.js';
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
+import { validateGraph } from '../../packages/core/dist/schema.js';
 import { assertFileCoverage, readJson, verifySourceSnapshot } from './full-analysis-contract.mjs';
 import { assertStructuralRelationships } from '../../scripts/lib/source-relationships.mjs';
 

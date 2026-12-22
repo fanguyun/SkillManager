@@ -6,7 +6,7 @@ import {
 } from 'node:fs';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveUaDir } from '../../packages/core/dist/index.js';
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
 import { AnalysisRuntime } from '../../scripts/lib/analysis-runtime.mjs';
 import { fileDigest, readBatchOutput, readJson, verifySourceSnapshot } from './full-analysis-contract.mjs';
 

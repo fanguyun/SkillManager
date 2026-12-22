@@ -29,8 +29,8 @@ import {
 } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
 
 /**
  * Chunk size for parallel file I/O. Bounded so a 15k-file repo doesn't try
@@ -40,17 +40,6 @@ import { createRequire } from 'node:module';
  */
 const IO_PARALLELISM = 64;
 
-const __filename = fileURLToPath(import.meta.url);
-const PLUGIN_ROOT = resolve(dirname(__filename), '../..');
-const require = createRequire(resolve(PLUGIN_ROOT, 'package.json'));
-
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  core = await import(pathToFileURL(resolve(PLUGIN_ROOT, 'packages/core/dist/index.js')).href);
-}
-const { resolveUaDir } = core;
 import { AnalysisRuntime } from '../../scripts/lib/analysis-runtime.mjs';
 import {
   archiveBatchArtifacts, captureAnalysisIdentity, readAnalysisConfiguration, readAnalysisRun, stableDigest, writeCheckpointJson,

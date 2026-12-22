@@ -21,9 +21,8 @@
  * format so spaces, renames, and non-ASCII filenames round-trip safely.
  */
 
-import { createRequire } from 'node:module';
-import { dirname, basename, isAbsolute, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { basename, isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   existsSync,
   lstatSync,
@@ -36,39 +35,20 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { AnalysisReportSchema } from '../../packages/core/dist/schema.js';
 import { indexIncrementalGraph } from './incremental-graph-context.mjs';
 import { assertAnalysisInputs, captureAnalysisIdentity, readAnalysisConfiguration, stableDigest } from './analysis-resume.mjs';
 import { assertScanResult } from './scan-result-contract.mjs';
+import { scanProject } from './scan-project.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const pluginRoot = resolve(__dirname, '../..');
-const require = createRequire(resolve(pluginRoot, 'package.json'));
+import { createFingerprintRegistry } from '../../scripts/lib/fingerprint-runtime.mjs';
+import { buildFingerprintStore, FINGERPRINT_ANALYSIS_POLICY, compareFingerprints } from '../../packages/core/dist/fingerprint.js';
+import { classifyUpdate } from '../../packages/core/dist/change-classifier.js';
+import { createIgnoreFilter } from '../../packages/core/dist/ignore-filter.js';
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
+import { recoverAnalysisPublication } from '../../packages/core/dist/persistence/publication.js';
 
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  core = await import(pathToFileURL(resolve(pluginRoot, 'packages/core/dist/index.js')).href);
-}
-
-const {
-  TreeSitterPlugin,
-  PluginRegistry,
-  builtinLanguageConfigs,
-  registerAllParsers,
-  buildFingerprintStore,
-  FINGERPRINT_ANALYSIS_POLICY,
-  compareFingerprints,
-  classifyUpdate,
-  createIgnoreFilter,
-  resolveUaDir,
-  recoverAnalysisPublication,
-} = core;
-
-const SCAN_SCRIPT = join(__dirname, 'scan-project.mjs');
-const IMPORT_SCRIPT = join(__dirname, 'extract-import-map.mjs');
 const GENERATED_ROOTS = new Set(['.ua', '.understand-anything']);
 const WHOLE_FILE_TYPES = new Set([
   'file',
@@ -285,7 +265,7 @@ function inventoryFrom(scan, graph, fingerprints) {
 function contentOnlyFingerprint(filePath) {
   const bytes = readFileSync(filePath.absolutePath);
   const content = bytes.toString('utf8');
-  const contentHash = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  const contentHash = createHash('sha256').update(bytes).digest('hex');
   return {
     filePath: filePath.relativePath,
     contentHash,
@@ -309,13 +289,7 @@ async function buildCurrentFingerprints(projectRoot, paths, headCommit) {
   }
 
   try {
-    const tsConfigs = builtinLanguageConfigs.filter(config => config.treeSitter);
-    const treeSitter = new TreeSitterPlugin(tsConfigs);
-    await treeSitter.init();
-    const registry = new PluginRegistry();
-    registry.register(treeSitter);
-    await registerAllParsers(registry);
-    const structuralFingerprintLanguages = new Set(tsConfigs.map(config => config.id));
+    const { registry, structuralFingerprintLanguages } = await createFingerprintRegistry(paths);
     return buildFingerprintStore(projectRoot, paths, registry, headCommit, {
       structuralFingerprintLanguages,
     });
@@ -396,22 +370,22 @@ function analyzeInventoryChanges({
 }
 
 function runScan(projectRoot, outputPath, excludePatterns) {
-  const args = [SCAN_SCRIPT, projectRoot, outputPath, '--exclude-analysis-data'];
-  if (excludePatterns.length > 0) args.push('--exclude', excludePatterns.join(','));
-  run(process.execPath, args);
-  return readJson(outputPath);
+  const scan = scanProject(projectRoot, { excludePatterns, excludeAnalysisData: true });
+  atomicWriteJson(outputPath, scan);
+  return scan;
 }
 
-function refreshImportMap({ projectRoot, intermediateDir, previousScan, currentScan, analysisPaths }) {
+async function refreshImportMap({ projectRoot, intermediateDir, previousScan, currentScan, analysisPaths }) {
   const inputPath = join(intermediateDir, 'incremental-import-input.json');
   const outputPath = join(intermediateDir, 'incremental-import-output.json');
-  atomicWriteJson(inputPath, {
+  const input = {
     projectRoot,
     files: currentScan.files,
     analysisPaths,
-  });
-  run(process.execPath, [IMPORT_SCRIPT, inputPath, outputPath]);
-  const extraction = readJson(outputPath);
+  };
+  atomicWriteJson(inputPath, input);
+  const { extractImportMap } = await import('./extract-import-map.mjs');
+  const extraction = await extractImportMap(input, outputPath);
   const failures = Array.isArray(extraction?.failures) ? extraction.failures : [];
   const currentPaths = new Set(currentScan.files.map(file => file.path));
   const fatalFailures = failures.filter(failure => failure.stage !== 'file-analyze' || !currentPaths.has(failure.path));
@@ -695,7 +669,7 @@ async function main() {
   const importAnalysisPaths = importResolutionContextChanged
     ? currentInventory
     : sorted([...currentChangedPaths, ...missingImportEntries]);
-  const { importMap, namespaceImportMap, csharpNamespaces, failures: importFailures } = refreshImportMap({
+  const { importMap, namespaceImportMap, csharpNamespaces, failures: importFailures } = await refreshImportMap({
     projectRoot,
     intermediateDir,
     previousScan: baselineScan,

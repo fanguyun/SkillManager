@@ -41,7 +41,7 @@
 
 import { createRequire, isBuiltin } from 'node:module';
 import nativePath, { dirname, resolve, join, posix, isAbsolute, relative, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { AnalysisRuntime } from '../../scripts/lib/analysis-runtime.mjs';
@@ -78,26 +78,15 @@ const pluginRoot = resolve(__dirname, '../..');
 const require = createRequire(resolve(pluginRoot, 'package.json'));
 const sax = require('sax');
 
-// ---------------------------------------------------------------------------
-// Resolve @understand-anything/core
-//
-// Node ESM dynamic import() requires a file:// URL on Windows; passing a raw
-// absolute path like "C:\..." throws ERR_UNSUPPORTED_ESM_URL_SCHEME because the
-// loader parses "C:" as a URL scheme. Wrap both resolutions in pathToFileURL().
-// ---------------------------------------------------------------------------
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  // Fallback: direct path for installed plugin cache layouts
-  core = await import(pathToFileURL(resolve(pluginRoot, 'packages/core/dist/index.js')).href);
-}
-
-const { parseJsoncObject } = core;
+import { parseJsoncObject } from '../../packages/core/dist/jsonc.js';
 const coreRequire = createRequire(resolve(pluginRoot, 'packages/core/package.json'));
 const { parse: parseYaml } = coreRequire('yaml');
 const { minimatch } = coreRequire('minimatch');
-const typescript = coreRequire('typescript');
+let typescriptModule;
+function loadTypeScript() {
+  typescriptModule ??= coreRequire('typescript');
+  return typescriptModule;
+}
 
 // ---------------------------------------------------------------------------
 // Path helpers
@@ -207,6 +196,7 @@ function dirOf(p) {
 // ---------------------------------------------------------------------------
 
 function parseTsConfigText(raw, filename, cache, projectRoot) {
+  const typescript = loadTypeScript();
   parseJsoncObject(raw, filename);
   const fail = diagnostic => {
     throw new Error(`${filename}: ${typescript.flattenDiagnosticMessageText(diagnostic.messageText, '\n')}`);
@@ -318,7 +308,7 @@ async function loadTsConfigs(projectRoot, files) {
         byFile.get(path).push(config);
       }
       for (const reference of references) {
-        const filename = resolve(typescript.resolveProjectReferencePath(reference));
+        const filename = resolve(loadTypeScript().resolveProjectReferencePath(reference));
         const path = relative(projectRoot, filename);
         if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) {
           throw new Error(`Project reference escapes projectRoot: ${filename}`);
@@ -873,11 +863,13 @@ async function buildResolutionContext(projectRoot, files) {
   const phpAutoloads = phpResult.autoloads;
   const workspacePackages = workspaceResult.packages;
   const typeScriptModuleFormats = new Map();
-  const packageJsonCache = typescript.createModuleResolutionCache(projectRoot, path => path).getPackageJsonInfoCache();
+  let packageJsonCache;
   for (const file of files) {
     if (file.fileCategory !== 'code' || !/[.][cm]?tsx?$/i.test(file.path)) continue;
     const configs = configsForFile(file, { tsConfigs, tsConfigsByFile });
     if (!configs.some(config => /^node(?:16|18|20|next)$/.test(config?.moduleKind ?? ''))) continue;
+    const typescript = loadTypeScript();
+    packageJsonCache ??= typescript.createModuleResolutionCache(projectRoot, path => path).getPackageJsonInfoCache();
     typeScriptModuleFormats.set(file.path, typescript.getImpliedNodeFormatForFile(
       resolve(projectRoot, file.path), packageJsonCache, typescript.sys, { module: typescript.ModuleKind.NodeNext },
     ));
@@ -1227,6 +1219,8 @@ function matchWorkspaceSubpathExport(exports, key) {
  * `isRequire` selects the CommonJS condition family for require() sources.
  */
 function resolveWorkspaceImport(specifier, ctx, isRequire = false, config) {
+  if (!ctx.workspacePackages || ctx.workspacePackages.size === 0) return null;
+  const typescript = loadTypeScript();
   const baseConditions = isRequire ? WORKSPACE_REQUIRE_CONDITIONS : WORKSPACE_IMPORT_CONDITIONS;
   const conditions = {
     runtime: new Set([
@@ -1236,7 +1230,6 @@ function resolveWorkspaceImport(specifier, ctx, isRequire = false, config) {
     ]),
     fallback: baseConditions.fallback,
   };
-  if (!ctx.workspacePackages || ctx.workspacePackages.size === 0) return null;
   // Builtins are external even when a workspace package has the same name.
   if (isNodeBuiltinSpecifier(specifier)) return null;
   const directoryOnly = specifier.endsWith('/');
@@ -1342,7 +1335,7 @@ export function resolveTsJsImport(rawImport, file, ctx, isRequire = false, isDyn
   const commonJsTs = (!isDynamic && /[.]cts$/i.test(file.path))
     || (/[.][cm]?tsx?$/i.test(file.path) && tsConfig?.moduleKind === 'commonjs')
     || (!isDynamic && /^node(?:16|18|20|next)$/.test(tsConfig?.moduleKind ?? '')
-      && ctx.typeScriptModuleFormats.get(file.path) === typescript.ModuleKind.CommonJS);
+      && ctx.typeScriptModuleFormats.get(file.path) === loadTypeScript().ModuleKind.CommonJS);
   const workspaceResolved = resolveWorkspaceImport(src, ctx, isRequire || commonJsTs, tsConfig);
   if (workspaceResolved) return workspaceResolved;
 
@@ -2761,6 +2754,10 @@ async function main() {
 
   const inputRaw = readFileSync(inputPath, 'utf-8');
   const input = JSON.parse(inputRaw);
+  await extractImportMap(input, outputPath);
+}
+
+export async function extractImportMap(input, outputPath) {
   const { projectRoot, files, analysisPaths } = input;
 
   if (!projectRoot || !Array.isArray(files)) {
@@ -2782,7 +2779,7 @@ async function main() {
     process.stderr.write(
       'extract-import-map: filesScanned=0 filesWithImports=0 totalEdges=0\n',
     );
-    return;
+    return output;
   }
 
   const runtime = new AnalysisRuntime(projectRoot);
@@ -2963,6 +2960,7 @@ async function main() {
     `filesWithImports=${filesWithImports} totalEdges=${totalEdges}\n`,
   );
   process.stderr.write(`analysis-cache: ${JSON.stringify(runtime.stats)} resolution-cache: ${JSON.stringify(resolutionCache.stats)}\n`);
+  return output;
 }
 
 // ---------------------------------------------------------------------------
