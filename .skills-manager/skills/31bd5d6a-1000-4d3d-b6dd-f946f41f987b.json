@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "31bd5d6a-1000-4d3d-b6dd-f946f41f987b",
+  "path": "git-worktree",
+  "path_key": "git-worktree",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/fanguyun/ai-skills.git",
+    "subpath": "git-worktree",
+    "branch": null
+  }
+}
