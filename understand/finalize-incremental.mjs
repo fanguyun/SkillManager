@@ -386,12 +386,8 @@ function projectMetadata(previousProject, plan, scan) {
   };
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  if (args.length !== 1 || args[0].startsWith('--')) {
-    throw new Error('Usage: node finalize-incremental.mjs <projectRoot>');
-  }
-  const projectRoot = realpathSync(args[0]);
+export async function finalizeIncremental(root) {
+  const projectRoot = realpathSync(root);
   const uaDir = resolveUaDir(projectRoot);
   recoverAnalysisPublication(uaDir);
   const intermediateDir = join(uaDir, 'intermediate');
@@ -430,8 +426,7 @@ async function main() {
     throw new Error('SKIP cannot publish changed or deleted analyzed files');
   }
   if (plan.action === 'SKIP' && isGeneratedOnly(plan)) {
-    process.stdout.write('Generated artifacts only: analysis baseline unchanged\n');
-    return;
+    return { action: plan.action, generatedOnly: true };
   }
 
   const graphPath = join(uaDir, 'knowledge-graph.json');
@@ -527,9 +522,13 @@ async function main() {
   stageAnalysisPublication(uaDir, { 'knowledge-graph.json': publishedGraph, 'fingerprints.json': fingerprints, 'meta.json': meta });
   commitAnalysisPublication(uaDir);
   rmSync(join(intermediateDir, 'incremental-baseline.json'), { force: true });
-  process.stdout.write(
-    `Incremental update finalized: ${plan.action}; status=${publishedAnalysis?.status ?? 'complete'}; analyzedFiles=${publishedAnalysis?.completedFiles.length ?? scan.totalFiles}/${scan.totalFiles}\n`,
-  );
+  return {
+    action: plan.action,
+    generatedOnly: false,
+    status: publishedAnalysis?.status ?? 'complete',
+    analyzedFiles: publishedAnalysis?.completedFiles.length ?? scan.totalFiles,
+    totalFiles: scan.totalFiles,
+  };
 }
 
 function isCliEntry() {
@@ -543,7 +542,14 @@ function isCliEntry() {
 
 if (isCliEntry()) {
   try {
-    await main();
+    const args = process.argv.slice(2);
+    if (args.length !== 1 || args[0].startsWith('--')) {
+      throw new Error('Usage: node finalize-incremental.mjs <projectRoot>');
+    }
+    const result = await finalizeIncremental(args[0]);
+    process.stdout.write(result.generatedOnly
+      ? 'Generated artifacts only: analysis baseline unchanged\n'
+      : `Incremental update finalized: ${result.action}; status=${result.status}; analyzedFiles=${result.analyzedFiles}/${result.totalFiles}\n`);
   } catch (error) {
     process.stderr.write(`finalize-incremental.mjs failed: ${error.message}\n${error.stack}\n`);
     process.exit(1);

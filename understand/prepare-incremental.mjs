@@ -473,8 +473,8 @@ function parseArgs(argv) {
   return { projectRoot: positionals[0], baseCommit: positionals[1], excludePatterns, configurationPath };
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
+export async function prepareIncremental(root, commit, { excludePatterns = [], configurationPath } = {}) {
+  const args = { projectRoot: root, baseCommit: commit, excludePatterns, configurationPath };
   const projectRoot = realpathSync(args.projectRoot);
   const uaDir = resolveUaDir(projectRoot);
   const defaultConfigurationPath = join(uaDir, 'intermediate', 'analysis-config.json');
@@ -739,8 +739,7 @@ async function main() {
   if (previousPlan?.preparationDigest === plan.preparationDigest && previousRun?.inputIdentity
     && previousRun.context?.incrementalRunId === previousPlan.runId) {
     assertAnalysisInputs(projectRoot, previousRun);
-    process.stdout.write(`Resumed incremental plan: ${previousPlan.action}; completed batch checkpoints retained\n`);
-    return;
+    return { plan: previousPlan, resumed: true };
   }
   clearIncrementalScratch(intermediateDir);
   if (importFailures.length) {
@@ -812,11 +811,7 @@ async function main() {
   }
   atomicWriteJson(join(intermediateDir, 'incremental-plan.json'), plan);
 
-  process.stdout.write(
-    `Incremental plan: ${plan.action}; analyze=${filesToReanalyze.length}; ` +
-    `delete=${deletedFiles.length}; content=${plan.contentFiles.length}; ` +
-    `ignored=${ignoredFiles.length}; generated=${generatedArtifactFiles.length}\n`,
-  );
+  return { plan, resumed: false };
 }
 
 function isCliEntry() {
@@ -830,7 +825,13 @@ function isCliEntry() {
 
 if (isCliEntry()) {
   try {
-    await main();
+    const args = parseArgs(process.argv.slice(2));
+    const { plan, resumed } = await prepareIncremental(args.projectRoot, args.baseCommit, args);
+    process.stdout.write(resumed
+      ? `Resumed incremental plan: ${plan.action}; completed batch checkpoints retained\n`
+      : `Incremental plan: ${plan.action}; analyze=${plan.filesToReanalyze.length}; ` +
+        `delete=${plan.deletedFiles.length}; content=${plan.contentFiles.length}; ` +
+        `ignored=${plan.ignoredFiles.length}; generated=${plan.generatedArtifactFiles.length}\n`);
   } catch (error) {
     process.stderr.write(`prepare-incremental.mjs failed: ${error.message}\n${error.stack}\n`);
     process.exit(1);

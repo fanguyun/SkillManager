@@ -435,25 +435,39 @@ async function main() {
     process.exit(1);
   }
 
+  await computeBatches(projectRoot, {
+    changedFiles,
+    scanResultPath,
+    outputPath,
+    configurationPath: helperOptions.get('analysis-config'),
+  });
+}
+
+export async function computeBatches(projectRoot, {
+  changedFiles = null, scanResultPath = null, outputPath = null, configurationPath,
+} = {}) {
+  const uaDir = resolveUaDir(projectRoot);
+  const scanPath = scanResultPath ? resolve(scanResultPath) : join(uaDir, 'intermediate', 'scan-result.json');
+
   const scan = assertScanResult(JSON.parse(readFileSync(scanPath, 'utf-8')));
-  const outPath = outputPath ?? join(uaDir, 'intermediate', 'batches.json');
+  const outPath = outputPath ? resolve(outputPath) : join(uaDir, 'intermediate', 'batches.json');
   const intermediate = dirname(outPath);
   const planPath = join(uaDir, 'intermediate', 'incremental-plan.json');
   const plan = changedFiles && existsSync(planPath) ? JSON.parse(readFileSync(planPath, 'utf8')) : null;
   const defaultConfigurationPath = join(uaDir, 'intermediate', 'analysis-config.json');
-  const configurationFile = helperOptions.has('analysis-config') ? resolve(helperOptions.get('analysis-config'))
+  const configurationFile = configurationPath !== undefined ? resolve(configurationPath)
     : existsSync(defaultConfigurationPath) ? defaultConfigurationPath : plan?.configurationFile ?? null;
   const configuration = configurationFile ? readAnalysisConfiguration(configurationFile) : plan?.analysisConfiguration ?? {};
   const context = { ...(plan ? { incrementalRunId: plan.runId, baseCommit: plan.baseCommit } : {}), configurationFile };
-  const inputIdentity = !scanResultValue && resolve(intermediate) === resolve(uaDir, 'intermediate')
+  const inputIdentity = !scanResultPath && resolve(intermediate) === resolve(uaDir, 'intermediate')
     ? captureAnalysisIdentity(projectRoot, scan, configuration, context) : null;
   const runPath = join(intermediate, 'analysis-run.json');
   const previousRun = existsSync(runPath) ? JSON.parse(readFileSync(runPath, 'utf8')) : null;
   if (inputIdentity && !outputPath && changedFiles && previousRun?.inputIdentity === inputIdentity
     && previousRun.manifestFile === 'incremental-symbol-retry-batches.json') {
-    readAnalysisRun(projectRoot);
+    const { manifest } = readAnalysisRun(projectRoot);
     process.stderr.write('Resuming the active symbol retry; use prepare-structure.mjs to schedule unfinished batches\n');
-    return;
+    return manifest;
   }
   const files = scan.files || [];
   const codeFiles = files.filter(f => f.fileCategory === 'code');
@@ -475,9 +489,9 @@ async function main() {
   const selectionDigest = stableDigest({ changedFiles: changedFiles ? [...changedFiles].sort() : null, semanticCandidates });
   if (inputIdentity && previousRun?.inputIdentity === inputIdentity && previousRun.selectionDigest === selectionDigest
     && previousRun.manifestFile === basename(outPath)) {
-    readAnalysisRun(projectRoot);
+    const { manifest } = readAnalysisRun(projectRoot);
     process.stderr.write('Resuming the verified batch manifest; use prepare-structure.mjs to schedule unfinished batches\n');
-    return;
+    return manifest;
   }
 
   process.stderr.write(`Loaded ${files.length} files (${codeFiles.length} code).\n`);
@@ -674,7 +688,7 @@ async function main() {
   const resuming = inputIdentity && previousRun?.inputIdentity === inputIdentity
     && previousRun.manifestDigest === manifestDigest && previousRun.manifestFile === basename(outPath);
   if (resuming) readAnalysisRun(projectRoot);
-  else if (!scanResultValue && basename(outPath) !== 'incremental-symbol-retry-batches.json'
+  else if (!scanResultPath && basename(outPath) !== 'incremental-symbol-retry-batches.json'
     && resolve(intermediate) === resolve(uaDir, 'intermediate')) {
     archiveBatchArtifacts(intermediate, { full: changedFiles === null });
   }
@@ -695,6 +709,7 @@ async function main() {
   process.stderr.write(
     `Wrote ${finalBatches.length} batches (sizes: max=${maxSize}, min=${minSize}) to ${outPath}\n`,
   );
+  return output;
 }
 
 // ---------------------------------------------------------------------------

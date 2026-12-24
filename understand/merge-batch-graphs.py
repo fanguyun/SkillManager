@@ -2314,27 +2314,44 @@ def link_csharp_deterministic_edges(
 
 # ── Main ──────────────────────────────────────────────────────────────────
 
-def main() -> None:
-    if len(sys.argv) < 2:
-        print("Usage: python merge-batch-graphs.py <project-root>", file=sys.stderr)
-        sys.exit(1)
+class MergeValidator:
+    def __init__(self, project_root: Path, incremental: bool) -> None:
+        validator = Path(__file__).resolve().with_name("validate-merge.mjs")
+        self.process = subprocess.Popen(
+            ["node", str(validator), str(project_root), "incremental" if incremental else "full"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+        )
 
-    project_root = Path(sys.argv[1]).resolve()
-    intermediate_dir = resolve_ua_dir(project_root) / "intermediate"
-    plan_path = intermediate_dir / "incremental-plan.json"
-    plan = json.loads(plan_path.read_text(encoding="utf-8")) if plan_path.exists() else {}
-    incremental = plan.get("action") in ("PARTIAL_UPDATE", "ARCHITECTURE_UPDATE")
+    def __enter__(self):
+        return self
 
-    if not intermediate_dir.is_dir():
-        print(f"Error: {intermediate_dir} does not exist", file=sys.stderr)
-        sys.exit(1)
+    def validate(self, phase: str) -> None:
+        self.process.stdin.write(json.dumps({"phase": phase}) + "\n")
+        self.process.stdin.flush()
+        line = self.process.stdout.readline()
+        if not line:
+            returncode = self.process.wait()
+            if returncode:
+                raise subprocess.CalledProcessError(returncode, self.process.args)
+            raise RuntimeError("Merge validator exited without a response")
+        response = json.loads(line)
+        if response.get("phase") != phase or not isinstance(response.get("message"), str):
+            raise RuntimeError("Invalid merge validation response")
+        if response["message"]:
+            print(response["message"])
 
-    full_validator = Path(__file__).resolve().with_name("validate-full-analysis.mjs")
-    if not incremental:
-        subprocess.run(["node", str(full_validator), str(project_root)], check=True)
-    else:
-        incremental_validator = Path(__file__).resolve().with_name("validate-incremental-batches.mjs")
-        subprocess.run(["node", str(incremental_validator), str(project_root)], check=True)
+    def __exit__(self, exception_type, exception, traceback):
+        try:
+            self.process.stdin.close()
+        finally:
+            self.process.stdout.close()
+            returncode = self.process.wait()
+        if exception_type is None and returncode:
+            raise subprocess.CalledProcessError(returncode, self.process.args)
+
+
+def merge_batches(project_root: Path, intermediate_dir: Path, incremental: bool, validator: MergeValidator) -> None:
+    validator.validate("batches")
 
     # Discover batch files, sorted by numeric index (not lexicographic).
     # `batch-existing.json` is the documented incremental baseline and must
@@ -2544,7 +2561,7 @@ def main() -> None:
     output_path = intermediate_dir / "assembled-graph.json"
     output_path.write_text(json.dumps(assembled, indent=2, ensure_ascii=False), encoding="utf-8")
     if not incremental:
-        subprocess.run(["node", str(full_validator), str(project_root), str(output_path)], check=True)
+        validator.validate("graph")
 
     size_kb = output_path.stat().st_size / 1024
     print(f"\nWritten to {output_path} ({size_kb:.0f} KB)", file=sys.stderr)
@@ -2564,10 +2581,24 @@ def main() -> None:
                 "edges": dangling_candidates,
             }, indent=2, ensure_ascii=False), encoding="utf-8")
             candidate_temp.replace(candidate_path)
-            validator = Path(__file__).resolve().with_name("validate-incremental-symbols.mjs")
-            result = subprocess.run(["node", str(validator), str(project_root)], check=False)
-            if result.returncode != 0:
-                sys.exit(result.returncode)
+            validator.validate("graph")
+
+
+def main() -> None:
+    if len(sys.argv) < 2:
+        print("Usage: python merge-batch-graphs.py <project-root>", file=sys.stderr)
+        sys.exit(1)
+
+    project_root = Path(sys.argv[1]).resolve()
+    intermediate_dir = resolve_ua_dir(project_root) / "intermediate"
+    if not intermediate_dir.is_dir():
+        print(f"Error: {intermediate_dir} does not exist", file=sys.stderr)
+        sys.exit(1)
+    plan_path = intermediate_dir / "incremental-plan.json"
+    plan = json.loads(plan_path.read_text(encoding="utf-8")) if plan_path.exists() else {}
+    incremental = plan.get("action") in ("PARTIAL_UPDATE", "ARCHITECTURE_UPDATE")
+    with MergeValidator(project_root, incremental) as validator:
+        merge_batches(project_root, intermediate_dir, incremental, validator)
 
 
 if __name__ == "__main__":
