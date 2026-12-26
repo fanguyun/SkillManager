@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync, readdirSync, realpathSync, unlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { fileDigest } from './full-analysis-contract.mjs';
 import {
   atomicWriteJson,
   getIntermediateDir,
@@ -117,15 +118,26 @@ async function main() {
   // Replace all numeric shards with one normalized retained contribution.
   // Merely overwriting the main batch leaves stale -part-* files capable of
   // masking a failed repair or resurrecting an obsolete node/edge.
-  for (const name of readdirSync(intermediateDir)) {
-    if (/^batch-\d+(?:-part-\d+)?\.json$/.test(name)) unlinkSync(join(intermediateDir, name));
-  }
   atomicWriteJson(join(intermediateDir, 'batch-0.json'), retained);
+  const runPath = join(intermediateDir, 'analysis-run.json');
+  const analysisRun = readJson(runPath);
+  atomicWriteJson(runPath, { ...analysisRun, retainedParts: [
+    ...(analysisRun.retainedParts ?? []),
+    { name: 'batch-0.json', sha256: fileDigest(join(intermediateDir, 'batch-0.json')) },
+  ] });
+  for (const name of readdirSync(intermediateDir)) {
+    if (name !== 'batch-0.json' && /^batch-\d+(?:-part-\d+|\.complete)?\.json$/.test(name)) unlinkSync(join(intermediateDir, name));
+  }
   // Force another merge and regenerate any architecture/tour based on the
   // incomplete candidate. Keep the failure report for inspection.
   for (const name of ['assembled-graph.json', 'layers.json', 'tour.json', 'code-lessons.json', 'code-lessons.normalized.json']) {
     if (existsSync(join(intermediateDir, name))) unlinkSync(join(intermediateDir, name));
   }
+  const preparation = spawnSync(process.execPath, [join(skillDir, 'prepare-structure.mjs'), projectRoot], {
+    encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+  });
+  if (preparation.stderr) process.stderr.write(preparation.stderr);
+  if (preparation.status !== 0) throw new Error(`Retry structure preparation failed: ${preparation.error ?? preparation.status}`);
   process.stdout.write(`Prepared symbol retry 1/1 for ${paths.size} file(s); dispatch batches from ${retryPath}\n`);
 }
 

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "7efa0214-6021-4b2b-9c91-333b3aa489c9",
+  "path": "factory",
+  "path_key": "factory",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "airsuphq/factory-skill/factory",
+    "subpath": null,
+    "branch": null
+  }
+}

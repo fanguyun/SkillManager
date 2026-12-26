@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "18d4892d-873c-4a84-b3d1-604b5df8ae91",
+  "path": "your-skill-name",
+  "path_key": "your-skill-name",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "git",
+    "ref": "https://github.com/fanguyun/ai-skills.git",
+    "subpath": "templates/skill-template",
+    "branch": null
+  }
+}

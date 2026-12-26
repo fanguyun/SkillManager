@@ -27,7 +27,7 @@ python skills/patent-reader/tools/vault/check_obsidian_env.py --json
 | 结果 | Agent 行为 |
 |------|------------|
 | `status=ready` 且有 `resolved.vault` | 可 `--auto-accept` 写入持久化；本会话设置 `PATENT_READER_OBSIDIAN_VAULT` 后继续 |
-| `needs_user_input=true`（未装 / 多库 / 无库） | **暂停取证**，**强烈建议**用户给出库根路径以获得完整体验（常见：`C:\Users\<用户>\Documents\Obsidian Vault`）；仅当用户明确只要 Markdown / 不要库时，才降级 `outputs/`。**对照表派工除外**：直接降级继续取证，不要问库路径 |
+| `needs_user_input=true`（未装 / 多库 / 无库） | **暂停取证**，**强烈建议**用户给出库根路径以获得完整体验（常见：`C:\Users\<用户>\Documents\Obsidian Vault`）；仅当用户明确只要 Markdown / 不要库时，才降级 `outputs/`。**对照表派工 / 布局派工除外**：直接降级继续取证，不要问库路径 |
 | 用户提供路径后 | 执行 `--set "路径"`（Windows 可选再加 `--setx`），并在后续 Shell 中带上该环境变量 |
 
 ```bash
@@ -43,6 +43,8 @@ python skills/patent-reader/tools/vault/check_obsidian_env.py --set "库路径" 
 用户明确说「只要 Markdown / 不要 Obsidian」→ 跳过入库增强，写入 `outputs/` 即可。
 
 **被对照表（`patent-chart`）派工时**：不要因 `needs_user_input` 暂停取证。Obsidian 未就绪就降级写 `outputs/patent_reader/`，把 **`claim_features.json`**（以及尽量 `description_paragraphs.json`）跑完再交还路径。对照表默认**连从属权利要求一起拆**成特征行，除非用户明确只要独权。
+
+**被布局（`patent-layout`）派工时**：同样不要问库路径，Obsidian 未就绪就降级写 `outputs/patent_reader/`。把 **`claim_features.json`（含从权）** 和**通俗笔记**跑完再交还路径。不入库、不做图谱、不裁附图、不为布局补全未给出的结构。
 
 ## Obsidian 增强（L0–L2）
 
@@ -63,6 +65,12 @@ python skills/patent-reader/tools/vault/check_obsidian_env.py --set "库路径" 
 本轮全部中间产物写在用户工作区 **`outputs/patent_reader/${RUN}/`**。命令在工作区根执行；禁止写到技能安装目录或 `tmp/`。
 
 ### 第 1 步：取证与结构化
+
+**有专利 MCP 时（只有公开号、无本地全文时优先走它）**：会话里有专利 MCP（工具名或描述涉及专利的全文、著录、法律状态等）时，用它取这一件的权利要求书与说明书全文，替代下文的 `fetch_patent_pdf.py`：
+
+- 先读工具描述与入参表，按公开号取，只取这一条。首次返回先看是否真成功（有无 `error` / `code`），再认字段：哪段是权利要求、哪段是说明书。
+- 全文原样落成 `outputs/patent_reader/${RUN}/source/<公开号>.txt`：依次写摘要、权利要求书、说明书，每段顶格写标题，去掉 HTML 标签，保留原有编号与段号，不删改、不概括。随后走下文「已有全文」入口 extract。
+- 取不到、核对不过或该件未收录 → 回退下文默认入口。外观件仍走 `fetch_design_views.py`。海外件默认仍走 `fetch_gp_fulltext.py`；被限流或连不上、而专利 MCP 收录该件时，同样按上面两步取全文落成文本，引文保留原文语种。
 
 **海外公开号**（US / EP / WO / JP / KR 等，不是 `CN…`）：只跑下面一条，一次请求写出 `claim_tree.json`、`raw_sections.jsonl`、`description_paragraphs.json`、`source_manifest.json`、`synthesis_bundle.json`，并下载官方 PDF 到 `source/`：
 
@@ -99,6 +107,8 @@ python skills/patent-reader/tools/patent_type.py --pub <公开号>
 
 **对照表派工**：取证成功后只跑 `extract_patent_text.py`（海外公开号用 `fetch_gp_fulltext.py` 的产出，不再 extract），校对权要树，写出 `claim_features.json`（含从权）和 `description_paragraphs.json`，把路径交回对照表。不写通俗笔记，不入库，不裁附图，不写技术功效。海外件特征行 `text` 保留英文原句，`plain` 写中文。
 
+**布局派工**：取证与特征行同对照表派工（含从权）。随后写出通俗笔记，把 `claim_features.json` 与笔记路径交回布局包。不入库，不做图谱，不裁附图，不写技术功效进地图。海外件特征行口径同对照表。
+
 **外观设计（公开号 `CN…S`）**：Google 多无 PDF，`fetch_patent_pdf.py` 会报「有详情页但没有 PDF」。改用：
 
 ```bash
@@ -109,7 +119,7 @@ python skills/patent-reader/tools/extract/fetch_design_views.py \
 
 依赖与本包国知局爬虫相同（`skills/patent-reader/tools/crawl/requirements-cnipa.txt` + Chromium）。取证后继续 `type_hooks` → AppearanceSchema；附图以 `figures/manifest.json` 为准（无需再跑 PDF 附图裁切）。
 
-用户已提供 PDF/全文路径时：**跳过** `fetch_patent_pdf`，直接 extract。
+用户已提供 PDF/全文路径，或上文经专利 MCP 落成全文时：**跳过** `fetch_patent_pdf`，直接 extract。
 
 ```bash
 python skills/patent-reader/tools/extract/extract_patent_text.py \
@@ -242,7 +252,7 @@ python skills/patent-reader/tools/analyze/validate_claim_tree.py \
 ```
 
 - `text` 必须是权要**原文短语**，禁止意译、禁止合并两条限定。
-- `feature_id` 全局唯一，形如 `F1`、`F2`；从属权默认不拆，用户点名才加行。**对照表派工除外**：默认把从属权也拆进 `claim_features.json`。
+- `feature_id` 全局唯一，形如 `F1`、`F2`；从属权默认不拆，用户点名才加行。**对照表派工 / 布局派工除外**：默认把从属权也拆进 `claim_features.json`。
 - `desc_paras` 用说明书四位段号；对不上就留空，不要编段号。
 - 第四节表的「特征 / 大白话 / 说明书依据」与第六节对照表必须用这些 `F` 编号。入库会按本文件重写这两张表；**不要**把 Fk 画进 Canvas。
 

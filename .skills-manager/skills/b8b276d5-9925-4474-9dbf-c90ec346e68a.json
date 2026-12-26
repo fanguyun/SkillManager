@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "b8b276d5-9925-4474-9dbf-c90ec346e68a",
+  "path": "anatomy",
+  "path_key": "anatomy",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "wheresryan22/anatomy/anatomy",
+    "subpath": null,
+    "branch": null
+  }
+}

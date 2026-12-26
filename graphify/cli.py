@@ -123,7 +123,7 @@ _SEARCH_DENY = json.dumps({
 }, ensure_ascii=False, separators=(",", ":")) + "\n"
 _HOOK_SOURCE_EXTS = (
     '.py', '.js', '.cjs', '.ts', '.tsx', '.jsx', '.astro', '.vue', '.svelte', '.ejs', '.go',
-    '.rs', '.java', '.rb', '.c', '.h', '.cpp', '.hpp', '.cc', '.cs', '.kt',
+    '.rs', '.java', '.rb', '.c', '.h', '.cpp', '.hpp', '.cc', '.ino', '.cs', '.kt',
     '.swift', '.php', '.scala', '.lua', '.ps1', '.psm1', '.psd1',  # #4271: PowerShell sources are graphable too
     '.sh', '.md', '.rst', '.txt', '.mdx',
 )
@@ -141,6 +141,10 @@ _DEFAULT_NUDGE_GRAPH = "graphify-out/graph.json"
 # refusal from an answer: 0 answered, 3 ambiguous name, 4 no matching node.
 EXIT_AMBIGUOUS = 3
 EXIT_NOT_FOUND = 4
+
+# Data files that no JS/TS import resolves to and that carry no resolver
+# edges, so their AST failure cannot leave a JS/TS refresh incomplete (#6256).
+_JS_REFRESH_INERT_SUFFIXES = frozenset({".json", ".yaml", ".yml", ".toml"})
 
 # Terse `file:line` lookup subcommands handled by graphify/terse.py (dispatched
 # at the end of dispatch_command). Kept as a module constant so the dispatcher
@@ -1120,18 +1124,77 @@ def _prune_graph_json_sources(graph_path: Path, stale_sources: list[str]) -> int
         and e.get("source") not in removed_ids
         and e.get("target") not in removed_ids
     ]
-    kept_hyper = [
-        h for h in data.get("hyperedges", [])
-        if isinstance(h, dict) and h.get("source_file") not in stale
-    ]
+
+    def _prune_hyperedges(hyperedges) -> tuple[list, bool]:
+        """Drop stale-owned hyperedges and removed-node members (#5937).
+
+        Mirrors build_merge: members whose nodes no longer resolve are
+        dropped, and the hyperedge itself is dropped only when no valid
+        member remains (single-member hyperedges are legal). Returns the
+        kept list and whether anything changed, for the no-change guard.
+        """
+        if not isinstance(hyperedges, list):
+            return [], False
+        kept = []
+        changed = False
+        for h in hyperedges:
+            if not isinstance(h, dict):
+                changed = True
+                continue
+            if h.get("source_file") in stale:
+                changed = True
+                continue
+            member_keys = [
+                k
+                for k in ("nodes", "members", "node_ids")
+                if isinstance(h.get(k), list)
+            ]
+            if member_keys:
+                # Mirror build_merge: unhashable (malformed) members are
+                # dropped before the removed_ids membership test, so a bad
+                # member cannot abort the exclusion update with TypeError.
+                # Legacy aliases (members, node_ids) are filtered alongside
+                # nodes, or they keep referencing removed nodes.
+                primary = member_keys[0]
+                filtered = {}
+                for key in member_keys:
+                    valid = []
+                    for m in h[key]:
+                        try:
+                            hash(m)
+                        except TypeError:
+                            continue
+                        if m not in removed_ids:
+                            valid.append(m)
+                    filtered[key] = valid
+                if h[primary] and not filtered[primary]:
+                    changed = True
+                    continue
+                if any(filtered[k] != h[k] for k in member_keys):
+                    h = {**h, **filtered}
+                    changed = True
+            kept.append(h)
+        return kept, changed
+
+    kept_hyper, hyper_changed = _prune_hyperedges(data.get("hyperedges", []))
+    nested = data.get("graph")
+    nested_hyper: list = []
+    nested_changed = False
+    # to_json writes hyperedges twice -- top level and under
+    # graph.hyperedges -- and load_node_link_graph reads the nested slot, so
+    # both must be pruned or the excluded file's hyperedges survive (#5937).
+    if isinstance(nested, dict) and "hyperedges" in nested:
+        nested_hyper, nested_changed = _prune_hyperedges(nested.get("hyperedges"))
     if n_removed == 0 and len(kept_edges) == len(data.get(links_key, [])) and (
-        len(kept_hyper) == len(data.get("hyperedges", []))
+        not hyper_changed and not nested_changed
     ):
         return 0
     data["nodes"] = kept_nodes
     data[links_key] = kept_edges
     if "hyperedges" in data:
         data["hyperedges"] = kept_hyper
+    if isinstance(nested, dict) and "hyperedges" in nested:
+        nested["hyperedges"] = nested_hyper
     from graphify.export import backup_if_protected as _backup
     _backup(graph_path.parent)
     from graphify.paths import write_json_atomic
@@ -1996,17 +2059,26 @@ def _clone_repo(
         git_url = url
         url = url[:-4]
 
-    # Extract owner/repo from URL
-    m = _re.search(r"github\.com[:/]([^/]+)/([^/]+?)(?:\.git)?$", url)
-    if not m:
-        print(f"error: not a recognised GitHub URL: {url}", file=sys.stderr)
+    # Require an anchored GitHub HTTP(S)/SSH URL and safe owner/repo segments
+    m = _re.fullmatch(
+        r"(?:https?://(?:[^/@\s]+@)?(?:www\.)?github\.com/|(?:git@)?github\.com:|ssh://(?:git@)?github\.com/)([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)/([A-Za-z0-9._-]+)",
+        url,
+    )
+    if not m or m.group(2) in (".", ".."):
+        print("error: not a recognised GitHub URL", file=sys.stderr)
         sys.exit(1)
     owner, repo = m.group(1), m.group(2)
 
     if out_dir:
         dest = out_dir
     else:
-        dest = Path.home() / ".graphify" / "repos" / owner / repo
+        repos_root = Path.home() / ".graphify" / "repos"
+        dest = repos_root / owner / repo
+        try:
+            dest.relative_to(repos_root)
+        except ValueError:
+            print(f"error: invalid clone destination: {dest}", file=sys.stderr)
+            sys.exit(1)
 
     if branch and branch.startswith("-"):
         print(f"error: invalid branch name: {branch!r}", file=sys.stderr)
@@ -2460,13 +2532,23 @@ def dispatch_command(cmd: str) -> None:
         args = sys.argv[3:]
         i = 0
         while i < len(args):
-            if args[i] == "--graph" and i + 1 < len(args):
+            if args[i] == "--graph":
+                if i + 1 >= len(args) or not args[i + 1]:
+                    print("error: --graph requires a path", file=sys.stderr)
+                    sys.exit(1)
                 graph_path = args[i + 1]
                 i += 2
             elif args[i].startswith("--graph="):
-                graph_path = args[i].split("=", 1)[1]
+                val = args[i].split("=", 1)[1]
+                if not val:
+                    print("error: --graph requires a path", file=sys.stderr)
+                    sys.exit(1)
+                graph_path = val
                 i += 1
-            elif args[i] == "--depth" and i + 1 < len(args):
+            elif args[i] == "--depth":
+                if i + 1 >= len(args):
+                    print("error: --depth requires a value", file=sys.stderr)
+                    sys.exit(1)
                 try:
                     depth = int(args[i + 1])
                 except ValueError:
@@ -2480,14 +2562,24 @@ def dispatch_command(cmd: str) -> None:
                     print("error: --depth must be an integer", file=sys.stderr)
                     sys.exit(1)
                 i += 1
-            elif args[i] == "--relation" and i + 1 < len(args):
+            elif args[i] == "--relation":
+                if i + 1 >= len(args) or not args[i + 1]:
+                    print("error: --relation requires a value", file=sys.stderr)
+                    sys.exit(1)
                 relations.append(args[i + 1])
                 i += 2
             elif args[i].startswith("--relation="):
-                relations.append(args[i].split("=", 1)[1])
+                val = args[i].split("=", 1)[1]
+                if not val:
+                    print("error: --relation requires a value", file=sys.stderr)
+                    sys.exit(1)
+                relations.append(val)
                 i += 1
             else:
                 i += 1
+        if depth < 1:
+            print("error: --depth must be >= 1", file=sys.stderr)
+            sys.exit(1)
         gp = Path(graph_path).resolve()
         if not gp.exists():
             print(f"error: graph file not found: {gp}", file=sys.stderr)
@@ -2546,13 +2638,23 @@ def dispatch_command(cmd: str) -> None:
         args = sys.argv[2:]
         i = 0
         while i < len(args):
-            if args[i] == "--graph" and i + 1 < len(args):
+            if args[i] == "--graph":
+                if i + 1 >= len(args) or not args[i + 1]:
+                    print("error: --graph requires a path", file=sys.stderr)
+                    sys.exit(1)
                 graph_path = args[i + 1]
                 i += 2
             elif args[i].startswith("--graph="):
-                graph_path = args[i].split("=", 1)[1]
+                val = args[i].split("=", 1)[1]
+                if not val:
+                    print("error: --graph requires a path", file=sys.stderr)
+                    sys.exit(1)
+                graph_path = val
                 i += 1
-            elif args[i] == "--top" and i + 1 < len(args):
+            elif args[i] == "--top":
+                if i + 1 >= len(args):
+                    print("error: --top requires a value", file=sys.stderr)
+                    sys.exit(1)
                 try:
                     top_n = int(args[i + 1])
                 except ValueError:
@@ -2566,7 +2668,10 @@ def dispatch_command(cmd: str) -> None:
                     print("error: --top must be an integer", file=sys.stderr)
                     sys.exit(1)
                 i += 1
-            elif args[i] == "--exclude-hubs" and i + 1 < len(args):
+            elif args[i] == "--exclude-hubs":
+                if i + 1 >= len(args):
+                    print("error: --exclude-hubs requires a value", file=sys.stderr)
+                    sys.exit(1)
                 try:
                     gn_exclude_hubs = float(args[i + 1])
                 except ValueError:
@@ -2615,13 +2720,23 @@ def dispatch_command(cmd: str) -> None:
         args = sys.argv[2:]
         i = 0
         while i < len(args):
-            if args[i] == "--graph" and i + 1 < len(args):
+            if args[i] == "--graph":
+                if i + 1 >= len(args) or not args[i + 1]:
+                    print("error: --graph requires a path", file=sys.stderr)
+                    sys.exit(1)
                 graph_path = args[i + 1]
                 i += 2
             elif args[i].startswith("--graph="):
-                graph_path = args[i].split("=", 1)[1]
+                val = args[i].split("=", 1)[1]
+                if not val:
+                    print("error: --graph requires a path", file=sys.stderr)
+                    sys.exit(1)
+                graph_path = val
                 i += 1
-            elif args[i] == "--max-length" and i + 1 < len(args):
+            elif args[i] == "--max-length":
+                if i + 1 >= len(args):
+                    print("error: --max-length requires a value", file=sys.stderr)
+                    sys.exit(1)
                 try:
                     max_length = int(args[i + 1])
                 except ValueError:
@@ -2635,7 +2750,10 @@ def dispatch_command(cmd: str) -> None:
                     print("error: --max-length must be an integer", file=sys.stderr)
                     sys.exit(1)
                 i += 1
-            elif args[i] == "--top" and i + 1 < len(args):
+            elif args[i] == "--top":
+                if i + 1 >= len(args):
+                    print("error: --top requires a value", file=sys.stderr)
+                    sys.exit(1)
                 try:
                     top_n = int(args[i + 1])
                 except ValueError:
@@ -2884,13 +3002,15 @@ def dispatch_command(cmd: str) -> None:
                 # can never continue on to the file that defines it, and a
                 # file-to-file dependency routed through a shared symbol finds
                 # no path at all even though both halves of the route exist
-                # (#3878). Add the implied reverse hop for traversal only — the
-                # printed segment still recovers the real stored `contains`
+                # (#3878). A `reverse_call` stamp on a kept call edge marks a
+                # mutual call whose other direction the undirected build
+                # dropped (#5944). Add both implied reverse hops for traversal
+                # only -- the printed segment still recovers the real stored
                 # edge and its true direction from G, same as any other hop.
                 _dg.add_edges_from(sorted(
                     (d.get("_tgt", v), d.get("_src", u))
                     for u, v, d in G.edges(data=True)
-                    if d.get("relation") == "contains"
+                    if d.get("relation") == "contains" or d.get("reverse_call")
                 ))
                 path_nodes, _n_routes, _routes_capped = _weakest_shortest_path(
                     _dg, G, src_nid, tgt_nid)
@@ -2925,7 +3045,14 @@ def dispatch_command(cmd: str) -> None:
             for a, b in ((u, v), (v, u)):
                 if G.has_edge(a, b):
                     for d in edge_datas(G, a, b):
-                        (fwd if d.get("_src", a) == u else bwd).append(d)
+                        # A reverse_call stamp means the dropped mutual-call
+                        # leg really runs along the traversed hop (#5944), so
+                        # it renders forward; a plain backward walk over a
+                        # stored edge keeps the backward arrow.
+                        if d.get("_src", a) == u or d.get("reverse_call"):
+                            fwd.append(d)
+                        else:
+                            bwd.append(d)
             datas = fwd or bwd
             hop_datas.append(datas)
             forward = bool(fwd)
@@ -3109,6 +3236,8 @@ def dispatch_command(cmd: str) -> None:
         for i, a in enumerate(args):
             if a == "--graph" and i + 1 < len(args):
                 graph_path = args[i + 1]
+            elif a.startswith("--graph="):
+                graph_path = a.split("=", 1)[1]
             elif a == "--max-chars" and i + 1 < len(args):
                 try:
                     max_chars = max(1, int(args[i + 1]))
@@ -3160,6 +3289,8 @@ def dispatch_command(cmd: str) -> None:
                     print("error: --graph requires a path", file=sys.stderr)
                     sys.exit(1)
                 graph_path = Path(sys.argv[i])
+            elif arg.startswith("--graph="):
+                graph_path = Path(arg.split("=", 1)[1])
             elif arg == "--json":
                 json_output = True
             elif arg == "--max-examples":
@@ -3309,6 +3440,8 @@ def dispatch_command(cmd: str) -> None:
             a = args[i_arg]
             if a == "--graph" and i_arg + 1 < len(args):
                 graph_override = Path(args[i_arg + 1]); i_arg += 2
+            elif a.startswith("--graph="):
+                graph_override = Path(a.split("=", 1)[1]); i_arg += 1
             elif a == "--backend" and i_arg + 1 < len(args):
                 label_backend = args[i_arg + 1]; i_arg += 2
             elif a.startswith("--backend="):
@@ -3833,6 +3966,8 @@ def dispatch_command(cmd: str) -> None:
             a = args[i_arg]
             if a == "--graph" and i_arg + 1 < len(args):
                 graph_path = Path(args[i_arg + 1]); i_arg += 2
+            elif a.startswith("--graph="):
+                graph_path = Path(a.split("=", 1)[1]); i_arg += 1
             elif a == "--output" and i_arg + 1 < len(args):
                 output_path = Path(args[i_arg + 1]); i_arg += 2
             elif a == "--root" and i_arg + 1 < len(args):
@@ -4218,6 +4353,10 @@ def dispatch_command(cmd: str) -> None:
                 graph_path = Path(args[i + 1])
                 graph_path_explicit = True
                 i += 2
+            elif a.startswith("--graph="):
+                graph_path = Path(a.split("=", 1)[1])
+                graph_path_explicit = True
+                i += 1
             elif a == "--labels" and i + 1 < len(args):
                 labels_path = Path(args[i + 1])
                 labels_path_explicit = True
@@ -5400,15 +5539,15 @@ def dispatch_command(cmd: str) -> None:
                         # Keep bounded resolver identity for unchanged nodes;
                         # these markers cannot be reconstructed from labels.
                         for _marker in (
-                            "_callable", "_callable_class", "_elixir_module", "_cpp_qualified",
+                            "_callable", "_callable_class", "_elixir_module", "_cpp_qualified", "_kotlin_class",
                             "_cpp_class_kind", "_cpp_fields", "_cpp_reconcile_files",
                             "_cpp_member_records", "_cpp_lookup", "_cpp_field_positions",
                             "_cpp_type_bindings", "_cpp_include_positions", "_cpp_include_paths",
                             "_rust_impl_key", "_rust_declaration_count",
                             "_ts_public_twin", "_py_property", "_java_ret", "_java_type",
-                            "_ts_fields", "_ts_static_fields", "_ts_property_shape",
+                            "_ts_fields", "_ts_static_fields", "_ts_static_returns", "_ts_property_shape",
                             "_ts_required_direct_methods",
-                            "_py_fixture", "_py_return_type", "_go_fields",
+                            "_py_fixture", "_py_return_type", "_go_fields", "_go_field_names",
                             "_go_package_path",
                         ):
                             if _node.get(_marker) or (_marker.startswith("_cpp_") and isinstance(_node.get(_marker), (dict, list))):
@@ -5478,6 +5617,9 @@ def dispatch_command(cmd: str) -> None:
                             _ctx_edge["_cpp_include_proof"] = True
                         if _edge.get("relation") == "imports" and isinstance(_edge.get("source_location"), str):
                             _ctx_edge["source_location"] = _edge["source_location"]
+                        if _edge.get("relation") == "imports" and isinstance(_edge.get("_python_reexport_names"), list):
+                            # A package __init__.py's re-exports, for `pkg.Name()` calls.
+                            _ctx_edge["_python_reexport_names"] = _edge["_python_reexport_names"]
                         if _edge.get("context") in ("return_type", "type_constraint"):
                             _ctx_edge["context"] = _edge["context"]
                         _edge_metadata = _edge.get("metadata")
@@ -5854,6 +5996,7 @@ def dispatch_command(cmd: str) -> None:
         # #2543: also drop AST sources that failed (missing optional extra /
         # zero-node anomaly) so they are not frozen as up-to-date.
         _failed_ast_sources = list(ast_result.get("failed_sources") or [])
+        _protected_failures: list[str] = []
         if _failed_ast_sources:
             # #5245: a failed source with no saved AST records in the existing
             # graph (most commonly one whose optional extra was never
@@ -5945,8 +6088,27 @@ def dispatch_command(cmd: str) -> None:
         if _scan_corpus is not None:
             _scan_corpus.update(_resolution_inputs)
 
+        # #6256: a failed YAML, TOML or JSON file never blocks the
+        # resolver-snapshot save below; the JS/TS resolver never links to
+        # those. Any other failed source blocks it when it has saved records
+        # (the #5245 set) or is a JS/TS-family module (Vue, Svelte and Astro
+        # included), which imports can resolve to even on its first run, so
+        # the retry re-resolves its unchanged importers. Any other source that
+        # never succeeded had no edges for the refresh to leave stale. A
+        # source that can never parse (a Helm template, an invalid fixture)
+        # would otherwise stop every later save. Failed sources are still
+        # cleared from the manifest, so the next run retries them.
+        from graphify.extract import _lang_family
+        from graphify.rcfile import effective_suffix as _effective_suffix
+        _protected_failure_set = set(_protected_failures)
+        _refresh_blocking_failures = [
+            sf for sf in _failed_ast_sources
+            if _effective_suffix(sf).lower() not in _JS_REFRESH_INERT_SUFFIXES
+            and (sf in _protected_failure_set or _lang_family(sf) == "jsts")
+        ]
+
         def _save_extract_manifest() -> None:
-            if _refresh_js_resolution and (_ast_pass_incomplete or _failed_ast_sources):
+            if _refresh_js_resolution and (_ast_pass_incomplete or _refresh_blocking_failures):
                 # Retrying only a failed callee would not repair edges of its
                 # unchanged callers. Keep the previous resolver snapshot so
                 # the full refresh retries even for a deleted input.

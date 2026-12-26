@@ -17,24 +17,11 @@
  * the document the finalizer will embed in knowledge-graph.json.
  */
 
-import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
 import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { buildPathIndex, normalizeAssembled, normalizeTour } from './finalize-incremental.mjs';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const pluginRoot = resolve(__dirname, '../..');
-const require = createRequire(resolve(pluginRoot, 'package.json'));
-
-let core;
-try {
-  core = await import(pathToFileURL(require.resolve('@understand-anything/core')).href);
-} catch {
-  core = await import(pathToFileURL(resolve(pluginRoot, 'packages/core/dist/index.js')).href);
-}
-
-const { resolveUaDir } = core;
+import { resolveUaDir } from '../../packages/core/dist/persistence/data-directory.js';
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, 'utf-8'));

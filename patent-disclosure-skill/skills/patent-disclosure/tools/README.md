@@ -1,6 +1,6 @@
 # 交底包 tools
 
-本目录是 **patent-disclosure** 的脚本根：浏览器、docx、mermaid、公式、CAD、线稿，以及 `crawl/` 轻量查新、`fence/` 保护型 1+N。
+本目录是 **patent-disclosure** 的脚本根：浏览器、docx、mermaid、公式、CAD、线稿，以及 `crawl/` 轻量查新。
 
 整仓安装时从仓库根调用：`python skills/patent-disclosure/tools/…`。单独拷走本包时，本目录即为 `tools/`。
 
@@ -65,15 +65,6 @@ python tools/check_formula_plan.py -i outputs/case/formula_plan.yaml --eval
 
 成文纪律见 **`skills/patent-disclosure/prompts/invention/disclosure_builder.md` §7.7**。
 
-## 专利布局 / 保护型 1+N（旁路）
-
-脚本在 **`tools/fence/`**（与 `crawl/` 一样单独成目录）。细则见 `tools/fence/README.md`。
-
-```bash
-python tools/fence/check_layout.py --family outputs/案/fence/family.yaml --matrix outputs/案/fence/matrix.yaml
-python tools/fence/check_scorecard.py --table
-```
-
 ## 蒸馏参考（旁路）
 
 **`distill_ref.py`** 读取用户点名的蒸馏档，按阶段筛出可读文件，只读不写。测试见 `tests/test_distill_ref.py`，用法见 **`prompts/distill_ref.md`**。
@@ -87,6 +78,7 @@ python tools/distill_ref.py --ref <档案目录或档案id> --type invention --s
 | 脚本 / 文档 | 作用 |
 |-------------|------|
 | **`prompts/image_gen.md`** | Agent 合同：合格已有线稿 / 图生图 / 文生图；CAD 不得当线稿入文 |
+| **`prompts/image_gen_ext.md`** | 用户指定外部生图（MCP 或 API 端点）时才读；失败就停，不改回宿主 |
 | **`image_gen.py`** | 读 figure_plan，打印 `mode` / `fallback` |
 
 ```bash

@@ -40,9 +40,15 @@
 未提供发明人、申请人或联系人时：文头写「待填写」，继续挖点与成文。后续案卷分诊记 `human_fact` / `ask_human`，**`blocking: false`**，不得因此卡住申请文件或后续轮次。
 ```
 
+## 外部生图（仅用户已指定时）
+
+用户在开写时给出外部生图信息（MCP、本地或线上地址、调用说明）→ 记下调用方式（不含密钥），成文前线稿按 `prompts/image_gen_ext.md`。信息不够调用则问清再画。
+
+用户未给出 → **不追问**，线稿仍走 `image_gen.md` 宿主路径。
+
 ## 汇总
 
-将已确认项用 3–6 行 bullet 复述给用户（**必须含专利类型**，含默认值），再进入 `project_scan.md`。
+将已确认项用 3–6 行 bullet 复述给用户（**必须含专利类型**，含默认值）。若用户已指定外部生图，加一行「外部生图：已指定」。再进入 `project_scan.md`。
 
 类型路由（汇总后）：
 
@@ -52,7 +58,7 @@
 | 实用新型 | `skills/patent-disclosure/prompts/utility_model/` + `prompts/fill_structure_schema.md`（含 **`figure_plan.yaml`**） |
 | 外观设计 | `skills/patent-disclosure/prompts/design/` + `prompts/fill_appearance_schema.md`（含 **`figure_plan.yaml`**） |
 
-查新时把类型传给检索工具：`--type invention|utility_model|design`（见 `prior_art_search.md`）。
+查新时按类型过滤：走公布站传 `--type invention|utility_model|design`，走专利 MCP 用它的类型过滤参数（见 `prior_art_search.md`）。
 
 ## 总结性反问（材料更偏实用 / 外观时）
 

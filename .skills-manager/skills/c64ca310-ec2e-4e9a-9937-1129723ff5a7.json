@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "skill_id": "c64ca310-ec2e-4e9a-9937-1129723ff5a7",
+  "path": "teardown",
+  "path_key": "teardown",
+  "enabled": true,
+  "tags": [],
+  "source": {
+    "type": "skillssh",
+    "ref": "elvarofficial/teardown/teardown",
+    "subpath": null,
+    "branch": null
+  }
+}

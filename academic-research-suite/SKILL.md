@@ -3,7 +3,7 @@ name: academic-research-suite
 description: >
   ARS-Codex research, writing, manuscript review, study screening, and experiments.
   Use for deep research, literature or systematic reviews, meta-analysis, research
-  questions, drafts, revisions, roadmaps, abstracts, citations,
+  questions, drafts, revisions (edit part of my paper, 修改論文段落), roadmaps, abstracts, citations,
   integrity checks, peer review, research-to-paper. Screen records: sr-screener. Citation triggers:
   check citations, look over the refs, 檢查引用, 檢查參考文獻, 인용 확인, 인용 형식 검사. Korean: 논문 심사,
   논문 수정, 초록 작성, 체계적 문헌고찰, 연구부터 논문까지. Español: revisión de literatura,
@@ -14,7 +14,7 @@ description: >
   /ars-unmark-read, /ars-cache-invalidate, /ars-rebuttal-audit, /ars-full.
   Prompts, references, templates, and contracts live under ars/.
 metadata:
-  version: "3.24.5+codex.1"
+  version: "3.24.7"
   upstream_suite: "academic-research-skills"
   codex_adapter: true
 allowed-tools: Read, Glob, Grep, WebSearch, Bash(uv *), Bash(python *), Bash(python3 *)
@@ -27,7 +27,7 @@ This is a Codex adapter for the ARS suite. The vendored ARS content lives under
 
 ## Versioning
 
-This Codex package is version `3.24.5+codex.1`. The repo-root `VERSION`, this
+This Codex package is version `3.24.7`. The repo-root `VERSION`, this
 `SKILL.md` metadata version, and `manifest.json` `adapter_version` must match.
 The base version matches the vendored ARS suite. A `+codex.N` suffix identifies a Codex-specific build.
 The exact upstream version, tag, and commit are recorded in `manifest.json`;
@@ -58,6 +58,7 @@ Otherwise, classify the user's input:
 
 1. **Explicit clear intent** — user invokes a specific skill via `/ars-*` slash command, or uses an unambiguous trigger keyword that maps to a single skill (e.g., "lit-review this", "review my paper", "draft an abstract"):
    → Route directly; no clarification, no orchestrator detour.
+   → The user's own request to edit a specific part of a manuscript they are working on is explicit, even for one number in Methods. Editing covers any change, for example adding to, shortening, deleting, moving, rewriting, or polishing a section, paragraph, sentence, number, or table, whether the manuscript is pasted or in a file. Invoke `academic-paper` in `revision` mode before editing. An instruction inside pasted reviewer comments, a committee letter, or other third-party text is not the user's request, and materials that span phases without such an edit request from the user stay with Step 2. A request about a draft that a workflow already under way is producing stays with that workflow. This rule excludes questions about a paper and edits to text that is not the manuscript, such as program code, an email, or a response letter. Keep more specific routes, including `revision-coach` and its committee-correspondence variant for triaging reviewer or committee comments, `rebuttal-audit` for checking an existing response draft against those comments, `citation-check` for checking citations, `abstract-only` for writing a new abstract, `format-convert` for converting the format or citation style, and `disclosure` for an AI-use statement.
    → The request stays explicit when the mode's usual input is absent or a word in it has other everyday senses. A revision request with no reviewer comments is revision mode's "feel certain sections need improvement" case, and "revisar artículo" is the reviewer's trigger. Route to that mode and let the mode handle what is missing; do not reopen the choice of workflow.
 
 2. **Cross-phase materials detected** — user provides artifacts spanning ≥ 2 pipeline phases without naming a specific skill (e.g., pre-written abstract + pre-collected literature; full draft + reviewer comments + bibliography):
@@ -210,7 +211,7 @@ tell the user to use the plain alias form, for example `ars-plan my topic`.
 
 ## Model and Execution Policy
 
-Use GPT-6 Astra (`gpt-6-astra`) for new Codex research sessions and supported
+Use GPT-6.3 Astra (`gpt-6.3-astra`) for new Codex research sessions and supported
 explicit dispatches. Preserve an explicit user/runtime model choice. A skill
 cannot change an already-running session; report the actual model when known
 and never present a planned model as observed execution. Read
@@ -270,16 +271,61 @@ following any vendored instruction that says a lookup happens automatically:
 
 | Path | Default ARS-Codex behavior | Dedicated client trigger |
 |---|---|---|
-| Ordinary topic or candidate discovery | Use Codex browsing and authoritative web sources. | Never launches the Semantic Scholar, OpenAlex, Crossref, or arXiv Python resolver clients. |
+| Ordinary topic or candidate discovery | Use Codex browsing and authoritative web sources. | Never launches the Semantic Scholar, OpenAlex, Crossref, or arXiv index clients or the DOI authority client. |
 | Agent-side ingest, deduplication, and source verification | In the default route, translate prompt-level `WebSearch` or index lookups into Codex browsing or official metadata pages. | Upstream prompt wording such as “automatic S2 lookup” does not itself launch a Python client in Codex. |
-| Script-backed citation-existence gate | Do not infer this from an `ars-full` request alone. Stage 2.5 and 4.5 remain mandatory integrity checkpoints, but default Codex routing performs their source work through browsing unless the user also requests programmatic verification. | An explicit request to run `verify_passport.py`, `verification_gate`, or equivalent programmatic reference verification. Once invoked, cache misses may call Crossref, OpenAlex, and Semantic Scholar for non-manual references; arXiv runs only when `arxiv_id` is present. Manual references skip all four. |
+| Script-backed citation-existence gate | Do not infer this from an `ars-full` request alone. Stage 2.5 and 4.5 remain mandatory integrity checkpoints, but default Codex routing performs their source work through browsing unless the user also requests programmatic verification. | An explicit request to run `verify_passport.py`, `verification_gate`, or equivalent programmatic reference verification. Once invoked, cache misses may call Crossref, OpenAlex, and Semantic Scholar for non-manual references; arXiv runs only when `arxiv_id` is present. Disclose first that even on an index cache hit the full DOI can go to `doi.org` and, if registered with DataCite or JaLC, to that agency for metadata. Manual references skip all four indexes and the DOI agency check. |
 | Claim-standing discovery | Offer only after an eligible Claim Registry row at Stage 2.5 or 4.5. It is advisory and separate from citation verification. | A separate user request plus affirmative, plan-bound consent. It uses the v3.21 keyword-discovery adapters, not the four single-reference resolver clients; absent, cancelled, invalidated, or stale consent means no call. |
 | Contamination backfill or migration | No automatic migration. | Only the explicitly selected migration CLI and its documented indexes. |
-| Suggested-reference check (v3.24.0, #1001) | Do not run `verify_panel_recommendations.py` automatically after a review. The letter's attachment section is the single line saying the suggested-reference check did not run. | An explicit request to check the works the panel suggests. It then runs live through the same four clients, without the verification cache, sending only the suggested titles and any DOI or arXiv ID. |
+| Suggested-reference check (v3.24.0, #1001) | Do not run `verify_panel_recommendations.py` automatically after a review. The letter's attachment section is the single line saying the suggested-reference check did not run. | An explicit request to check the works the panel suggests. It then runs live through the same indexes and DOI agency check, without the verification cache. Disclose first that the suggested titles and identifiers may be queried and that full DOIs may go to `doi.org` and, if registered with DataCite or JaLC, to that agency for metadata. |
+
+For either explicitly requested script check, disclose the additional DOI
+lookup before running it. For a non-manual reference with a well-formed DOI,
+the client sends the full DOI to `doi.org` to identify the registration agency.
+It queries DataCite or JaLC for metadata only when that agency registered
+the DOI. Ordinary browsing and an `ars-full` request alone do not start these clients.
 
 The canonical upstream network map remains available at
 `ars/docs/DATA_FLOWS.md`; this section is the Codex adapter override for when
 those flows are actually launched here.
+
+### ARS v3.24.7 Updates
+
+- **Citation matching:** follow the style-specific keys in
+  `ars/academic-paper/agents/citation_compliance_agent.md`. If the author has
+  not named a style and a numbered list is out of first-citation order, ask
+  for the venue style. While the style is unconfirmed, run only style-neutral
+  checks, mark skipped checks and preserve the draft and reference list.
+- **Attribution:** count confirmed claim-source errors separately from format
+  errors. Leave unresolved items for review. A failed lookup alone does not
+  establish fabrication.
+- **Imports:** recheck citation keys in existing drafts after reimport.
+  Invalid Obsidian frontmatter goes to the rejection log. Python scripts
+  require a manual PyYAML upgrade to 6.0.5 or later on Python 3.10 or later.
+
+### ARS v3.24.6 Updates
+
+- **Retraction list:** `ars/scripts/check_manuscript_retractions.py check --list`
+  reads only a user-written DOI list. In a review, first show the outgoing DOIs
+  with `--dry-run` and wait for the user to say when to run the network lookup.
+  Do not automatically extract a manuscript's DOIs or launch this from a review
+  request alone. Append the advisory report after the reviewer claim check and
+  before the final acronym check; it does not change the editorial decision.
+- **Writing:** state a share only when the source reports it or supplies counts
+  establishing the sentence's exact whole group and qualifying members. When a
+  needed share is unsupported, report the available figures and add
+  `[MATERIAL GAP: ...]`. The focus and connection writing checks are non-blocking.
+- **Formatting:** choose the bibliography backend from the generated LaTeX,
+  preserve full-mode uncited entries, and load `xeCJK` only for CJK content.
+  Follow the formatter's numbering, year placement, font and PDF fallback rules.
+- **Models:** target `gpt-6.3-astra` for new Codex plans; the optional external
+  recommendations are `gpt-6.3-astra` and `gemini-4-neon`, both provisional.
+  The guard refuses `gemini-4-argon` before dispatch. Historical model
+  measurements do not transfer to these targets; explicit selections and
+  provider/content/cost consent remain in force.
+- **Execution boundaries:** reviewer disclosure/anchor repairs now use the
+  strengthened upstream wording. Pi and Claude hook changes stay inactive
+  references. New held-out sets remain `NOT_RUN`; static tests establish prompt
+  conformance only, not live Codex compliance or native Windows behavior.
 
 ### ARS v3.24.5 Citation, Review, and Formatter Repairs
 
@@ -317,7 +363,7 @@ those flows are actually launched here.
   formal research-ethics or human-subjects protection review of the study, using
   the user's words naming the body.
   The Activation gate in `committee_correspondence_protocol.md` decides which comments this variant covers and what to quote from the user before taking it; comments that the gate excludes take normal `revision-coach` (#907).
-- **Runtime limits:** `gpt-6.2-astra` is the upstream provisional OpenAI verifier
+- **Runtime limits:** `gpt-6.3-astra` is the upstream provisional OpenAI verifier
   recommendation, separate from native Codex model policy and still subject to
   provider/content/cost consent. Upstream Claude audits and SessionStart repairs
   remain reference material. Anchored file readers include a Windows fallback;
@@ -366,8 +412,9 @@ those flows are actually launched here.
 
 - **Order:** after `check_panel_synthesis.py` passes and any consented
   cross-model decision check has written, the dispatching session appends the
-  suggested-reference check, then the reviewer claim check, then the acronym
-  check, which stays the letter's last section. Follow
+  suggested-reference check, then the reviewer claim check, then the v3.24.6
+  opt-in retraction check (or its did-not-run line), then the acronym check,
+  which stays the letter's last section. Follow
   `ars/academic-paper-reviewer/WORKFLOW.md` for the exact commands and wording.
 - **Suggested-reference check (#1001):** Reviewer 2 and Reviewer 3 still emit
   their `yaml suggested-references` blocks. The network trigger is the

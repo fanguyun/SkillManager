@@ -1,0 +1,7 @@
+interface:
+  display_name: "碳基后训练"
+  short_description: "面向重大决策、卡壳排障与复盘的人类认知调优助手：状态熔断、反方挑战与低阻力执行"
+  default_prompt: "使用 $carbon-post-training 帮我做一次碳基后训练：先判断硬件状态与卡点，再给我核查问题、反方挑战和不超过 3 条的低阻力执行建议。"
+
+policy:
+  allow_implicit_invocation: true
