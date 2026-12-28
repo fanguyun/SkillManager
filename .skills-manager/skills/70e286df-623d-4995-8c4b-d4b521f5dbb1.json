@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "leonxlnx/taste-skill/brandkit",
     "subpath": "skills/brandkit",
-    "branch": null
+    "branch": null,
+    "revision": "f624f37a8c650b9cc550253104925efe4c8de246"
   }
 }

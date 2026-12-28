@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "ayghri/i-have-adhd/i-have-adhd",
     "subpath": "skills/i-have-adhd",
-    "branch": null
+    "branch": null,
+    "revision": "658a9d0ff51e087300d864d8fa3569426337f997"
   }
 }

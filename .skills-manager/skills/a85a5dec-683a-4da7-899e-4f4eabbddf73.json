@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "chase-qisiai/juyouci/juyouci",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "a7d027ad61b2456b3bf484fa0cad72bfff8c19a7"
   }
 }

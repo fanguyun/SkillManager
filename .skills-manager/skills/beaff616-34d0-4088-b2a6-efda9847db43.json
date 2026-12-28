@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "k-dense-ai/scientific-agent-skills/scientific-writing",
     "subpath": "skills/scientific-writing",
-    "branch": null
+    "branch": null,
+    "revision": "e4e38c16181e688f379e7fbe287a9fae882b447d"
   }
 }

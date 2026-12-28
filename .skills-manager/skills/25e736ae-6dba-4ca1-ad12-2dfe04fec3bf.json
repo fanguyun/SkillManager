@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "pbakaus/impeccable/impeccable",
     "subpath": ".agents/skills/impeccable",
-    "branch": null
+    "branch": null,
+    "revision": "4216d6b1d942f86182a098b63badabaff4019138"
   }
 }

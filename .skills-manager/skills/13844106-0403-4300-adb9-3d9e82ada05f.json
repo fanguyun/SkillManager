@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "composiohq/awesome-claude-skills/content-research-writer",
     "subpath": "content-research-writer",
-    "branch": null
+    "branch": null,
+    "revision": "be2a406907dbc61b73e6827ded415c96139d13a2"
   }
 }

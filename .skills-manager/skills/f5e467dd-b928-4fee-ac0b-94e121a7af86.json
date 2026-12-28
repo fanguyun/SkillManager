@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "heartleo/zlib/kindle",
     "subpath": ".agents/skills/kindle",
-    "branch": null
+    "branch": null,
+    "revision": "bc0b31728d7f58c2d64f1d782793821aedd63953"
   }
 }

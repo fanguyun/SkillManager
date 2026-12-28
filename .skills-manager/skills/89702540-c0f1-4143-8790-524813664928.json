@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "mattpocock/skills/grill-me",
     "subpath": "skills/productivity/grill-me",
-    "branch": null
+    "branch": null,
+    "revision": "a4351dd7ce7ab86cc94a183efb05abaccbae2470"
   }
 }

@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "cathrynlavery/diagram-design/diagram-design",
     "subpath": "skills/diagram-design",
-    "branch": null
+    "branch": null,
+    "revision": "987b52658a9dd4f1677a9fdd44c26c41d259bda4"
   }
 }

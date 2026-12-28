@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "handsomestwei/patent-disclosure-skill/patent-disclosure-skill",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "5ef3fe8cd6d591fa2ab41337c1d064fb8b928d09"
   }
 }

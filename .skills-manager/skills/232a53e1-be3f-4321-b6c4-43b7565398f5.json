@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "typesafe-ai/skills/typesafe-ai",
     "subpath": "skills/typesafe-ai",
-    "branch": null
+    "branch": null,
+    "revision": "302eea662c54bca6730873fe245bec1d69ebc23d"
   }
 }

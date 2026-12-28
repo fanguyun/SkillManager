@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "nextlevelbuilder/ui-ux-pro-max-skill",
     "subpath": ".claude/skills/ui-ux-pro-max",
-    "branch": "main"
+    "branch": "main",
+    "revision": "336a501bafa5d34c3d91f39b45d35636d410252b"
   }
 }

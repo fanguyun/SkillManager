@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "mvanhorn/last30days-skill/last30days",
     "subpath": "skills/last30days",
-    "branch": null
+    "branch": null,
+    "revision": "d95277f2d684b4004383158cd71772e82dfd5cdb"
   }
 }

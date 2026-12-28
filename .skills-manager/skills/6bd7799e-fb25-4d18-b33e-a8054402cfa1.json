@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "mattpocock/skills/writing-for-agents",
     "subpath": "skills/productivity/writing-for-agents",
-    "branch": null
+    "branch": null,
+    "revision": "a4351dd7ce7ab86cc94a183efb05abaccbae2470"
   }
 }

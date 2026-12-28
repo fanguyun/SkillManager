@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "xzhih/app-icon-skill/app-icon-gen",
     "subpath": "skills/app-icon-gen",
-    "branch": null
+    "branch": null,
+    "revision": "872530d0b1a3a1463fbf164d5052f79c8c4b4143"
   }
 }

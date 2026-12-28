@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "op7418/humanizer-zh/humanizer-zh",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "f4518a8eab97b8bfebc66a89d34320a89bef6930"
   }
 }

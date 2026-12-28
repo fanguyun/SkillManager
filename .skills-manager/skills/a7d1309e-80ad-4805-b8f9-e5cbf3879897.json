@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "graphify-labs/graphify/graphify",
     "subpath": "graphify",
-    "branch": null
+    "branch": null,
+    "revision": "1ecd1cd3829bd02332ef0f11e3ea66ded9602560"
   }
 }

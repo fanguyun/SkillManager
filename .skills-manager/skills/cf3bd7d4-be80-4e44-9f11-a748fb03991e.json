@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/fanguyun/ai-skills.git",
     "subpath": "how-to-live-better",
-    "branch": null
+    "branch": null,
+    "revision": "2238a2952c8492b2073068a75aca05a7dd56c8e0"
   }
 }

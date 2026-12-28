@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "egonex-ai/understand-anything/understand",
     "subpath": "understand-anything-plugin/skills/understand",
-    "branch": null
+    "branch": null,
+    "revision": "c52a8315e7e6df3c56cac6313a3d3dd9cbd7900a"
   }
 }

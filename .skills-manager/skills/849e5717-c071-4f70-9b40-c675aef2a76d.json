@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "coreyhaines31/marketingskills/marketing-psychology",
     "subpath": "skills/marketing-psychology",
-    "branch": null
+    "branch": null,
+    "revision": "52e78c716af775e50b80f72025413872aa0b09b5"
   }
 }

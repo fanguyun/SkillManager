@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "tt-a1i/archify/archify",
     "subpath": "archify",
-    "branch": null
+    "branch": null,
+    "revision": "4bf3d33a43a7f95e8c0af6c6194eafda4fcc8c87"
   }
 }

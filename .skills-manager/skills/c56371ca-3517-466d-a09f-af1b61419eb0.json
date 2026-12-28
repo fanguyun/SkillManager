@@ -11,6 +11,7 @@
     "type": "git",
     "ref": "https://github.com/fanguyun/books.git",
     "subpath": ".agents/skills/涛动周期论",
-    "branch": "main"
+    "branch": "main",
+    "revision": "eda6af5cf849fcfdccf17777392be99fde1d4362"
   }
 }

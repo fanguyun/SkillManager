@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "borisghidaglia/science-based-lifter/rp-training",
     "subpath": "skills/rp-training",
-    "branch": null
+    "branch": null,
+    "revision": "3718ff949b7af22fc95ffe478bc4a87cf4e4f875"
   }
 }

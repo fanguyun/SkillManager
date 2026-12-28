@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/anthropics/skills.git",
     "subpath": "skills/frontend-design",
-    "branch": null
+    "branch": null,
+    "revision": "719bc4d770751e89b8937629f83a2f87bcdef070"
   }
 }

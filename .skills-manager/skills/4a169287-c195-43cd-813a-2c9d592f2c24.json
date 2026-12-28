@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "google-gemini/demolab/gemini-frontend-design",
     "subpath": "skills/gemini-frontend-design",
-    "branch": null
+    "branch": null,
+    "revision": "19edd061dae1c4d792928177b7b8a16f0de8e7b6"
   }
 }

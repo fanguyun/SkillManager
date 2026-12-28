@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "garinmckayl/anima/anima",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "a040ffafcd8828470414f965e7316261c10780c0"
   }
 }

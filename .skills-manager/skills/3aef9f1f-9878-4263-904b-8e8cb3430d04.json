@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "airsuphq/machine-skill/machine",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "e0bd066ac5beaf48512935de2fc0f0e55636853a"
   }
 }

@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "kirorab/12306-skill/12306",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "c71faa2ce54ab42a3e3a2e0eb09262f6a159f643"
   }
 }

@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "rknall/claude-skills/svg-logo-designer",
     "subpath": "svg-logo-designer",
-    "branch": null
+    "branch": null,
+    "revision": "ca7fbd0e07f824b119030f323da3409bc779f9bc"
   }
 }

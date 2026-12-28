@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "airsuphq/factory-skill/factory",
     "subpath": null,
-    "branch": null
+    "branch": null,
+    "revision": "9fde7554e6a30e77ea1008dec08f2ba8d8d37f27"
   }
 }

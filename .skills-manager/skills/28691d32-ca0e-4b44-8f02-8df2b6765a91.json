@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "duolahypercho/andrej-karpathy-skills/andrej-karpathy-skill",
     "subpath": "skills/andrej-karpathy-skill",
-    "branch": null
+    "branch": null,
+    "revision": "c2771d3ad0fd46f71d06fd9853cd6b0ad987737f"
   }
 }

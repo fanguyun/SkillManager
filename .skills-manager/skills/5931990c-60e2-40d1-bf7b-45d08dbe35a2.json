@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "imbad0202/academic-research-skills-codex/academic-research-suite",
     "subpath": "skills/academic-research-suite",
-    "branch": null
+    "branch": null,
+    "revision": "f869e0a416b238f6a91a78d2f8f6c4136ebccc57"
   }
 }

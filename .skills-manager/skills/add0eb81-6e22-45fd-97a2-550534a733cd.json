@@ -9,6 +9,7 @@
     "type": "skillssh",
     "ref": "juliusbrussee/caveman/caveman",
     "subpath": "skills/caveman",
-    "branch": null
+    "branch": null,
+    "revision": "95227c7c981aa64e97c2398cb3d704e2612fe4b7"
   }
 }

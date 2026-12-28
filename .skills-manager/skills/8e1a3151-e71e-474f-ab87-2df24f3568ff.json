@@ -9,6 +9,7 @@
     "type": "git",
     "ref": "https://github.com/fanguyun/SkillManager.git",
     "subpath": "job-hunt",
-    "branch": null
+    "branch": null,
+    "revision": "db55e2febb8fa96f297cb12a1f4a3a2517c12c6f"
   }
 }
