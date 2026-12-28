@@ -16,8 +16,9 @@ $git-worktree 继续在已有的 fix/tmp-link 工作树中验证公告链接。
 
 ## 目录与复用
 
-- 默认在 `~/git-worktree/<项目名>` 创建工作树。远程来源会获取最新提交，本地来源使用当前提交。
-- 同一项目并行任务遇到目录冲突时，可确认使用 `~/git-worktree/fix-tmp-link/game-master-console` 等分层路径，项目目录名保持原样。
+- 默认在 `<仓库顶层>/.agents/worktrees/<项目名>` 创建工作树。远程来源会获取最新提交，本地来源使用当前提交。
+- 同一项目并行任务遇到目录冲突时，可确认使用 `<仓库顶层>/.agents/worktrees/fix-tmp-link/game-master-console` 等分层路径，项目目录名保持原样。
+- 默认路径位于项目内。如果 `.agents/worktrees/` 尚未被 Git 忽略，技能会在确认时请求将规则追加到仓库本地排除文件 `info/exclude`（通常为 `.git/info/exclude`），不修改受版本控制的 `.gitignore`。
 - 分支已有独立工作树时，可确认沿用现有目录和进度。空闲的本地分支可直接挂载到新目录。
 
 ## 环境与交付

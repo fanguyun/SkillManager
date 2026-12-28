@@ -150,6 +150,7 @@ function normalizeContainerLabels(rawLabels, nodeIds, pathIndex) {
   const containerLabels = rawLabels
     .map(label => ({
       name: typeof label?.name === 'string' ? label.name.trim() : '',
+      ...(typeof label?.description === 'string' && { description: label.description }),
       nodeIds: (Array.isArray(label?.nodeIds) ? label.nodeIds : [])
         .map(ref => resolveNodeRef(ref, nodeIds, pathIndex))
         .filter(Boolean),
